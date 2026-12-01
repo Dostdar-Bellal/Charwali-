@@ -55,3 +55,15 @@ Gemeinsamer lesbarer Zustand für angemeldete Spieler in `charwali_spiele`:
   keine Guthaben. Serverseitige Auszahlungen müssen vorhandene
   Spielstandfelder erhalten und dürfen bei einem fehlenden Guthabensatz
   keinen Ersatzwert anlegen.
+
+## Teilfreigabe
+
+Die Folgemigration `202612010002_charwali_tischwartung.sql` markiert Tisch
+1 und 2 über `charwali_tische.wartung`. Client, Tischbeitritt und Spiel-RPC
+verwenden dieselbe Einstellung. Die automatische Sitzplatzbereinigung
+überspringt Wartungstische. Die fünf Tische, alte Spielstände und
+Guthaben bleiben erhalten. Tisch 3–5 bleiben verfügbar.
+
+Bei einer späteren Freigabe von Tisch 1 oder 2 muss der jeweilige Altstand
+zuerst gesondert abgeglichen werden. Die Wartungseinstellung ersetzt
+diesen Abgleich nicht.

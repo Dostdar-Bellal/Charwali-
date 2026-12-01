@@ -3,6 +3,8 @@ import './App.css'
 import { supabase } from './supabaseClient.js'
 import { istVierling, sortiereHand, vergleichePacks, werte } from './spielregeln.js'
 
+const wartungsmeldung = 'Vorübergehend nicht verfügbar – Wartungsarbeiten'
+const tischEinsaetze = [5, 10, 20, 50, 100]
 const sitzNamen = ['Rechter Spieler', 'Mittlerer Spieler', 'Linker Spieler', 'Du']
 const leerePacks = () => [[], [], [], []]
 const verdeckteKarten = Array.from({ length: 3 }, (_, id) => ({ id }))
@@ -101,9 +103,23 @@ export default function App() {
   const [anmeldeName, setAnmeldeName] = useState('')
   const [benutzer, setBenutzer] = useState(null)
   const [profilName, setProfilName] = useState('')
+  const [tische, setTische] = useState(null)
   const [guthaben, setGuthaben] = useState(null)
   const benutzerId = benutzer?.id
   const tischGewählt = tischId !== null
+
+  useEffect(() => {
+    if (!benutzerId || gewählterTisch) return
+
+    let aktiv = true
+    supabase.from('charwali_tische').select('id, tisch_nummer, einsatz, wartung')
+      .then(({ data, error }) => {
+        if (!aktiv) return
+        setTische(error ? null : data)
+        if (error) setMeldung('Tische konnten nicht geladen werden: ' + error.message)
+      })
+    return () => { aktiv = false }
+  }, [benutzerId, gewählterTisch])
 
   const sitze = [...onlineSitzplaetze].sort((a, b) => a.platz_nummer - b.platz_nummer)
   const eigenerSitz = sitze.findIndex((platz) => platz.spieler_id === benutzerId)
@@ -398,6 +414,7 @@ const anmelden = async () => {
       return
     }
     setGuthaben(null)
+    setTische(null)
     setProfilName('')
     tischZuruecksetzen()
   }
@@ -500,6 +517,7 @@ const anmelden = async () => {
       })
       const platz = data?.[0]
       if (error || !platz?.tisch_id) {
+        if (error?.message === wartungsmeldung) tischZuruecksetzen()
         setMeldung(error?.message ?? 'Es wurde kein Sitzplatz zugewiesen.')
         return
       }
@@ -888,37 +906,26 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
   <>
     <h3>Wähle deinen Spieltisch</h3>
 
-    {[5, 10, 20, 50, 100].map((wert, index) => (
-  <button
-    key={wert}
-    type="button"
-    disabled={!benutzer}
-    onClick={async () => {
-      const tischNummer = index + 1
-
-      const { data, error } = await supabase
-        .from('charwali_tische')
-        .select('id, einsatz')
-        .eq('tisch_nummer', tischNummer)
-        .single()
-
-      if (error || !data) {
-        setMeldung('Tisch konnte nicht geladen werden: ' + (error?.message || 'Kein Eintrag gefunden.'))
-        return
-      }
-
-      setGewählterTisch({
-        id: data.id,
-        nummer: tischNummer,
-        einsatz: data.einsatz,
-      })
-
-      setMeldung(`Tisch ${tischNummer} ausgewählt. Einsatz: ${data.einsatz} Token.`)
-    }}
-  >
-    Tisch {index + 1} – {wert} Token
-  </button>
-))}
+    {tischEinsaetze.map((standardEinsatz, index) => {
+      const nummer = index + 1
+      const tisch = tische?.find((eintrag) => eintrag.tisch_nummer === nummer)
+      const wartung = tisch?.wartung ?? nummer <= 2
+      return (
+        <button
+          key={nummer}
+          type="button"
+          disabled={!benutzerId || !tisch || wartung}
+          onClick={() => {
+            if (!tisch || wartung) return
+            setGewählterTisch({ id: tisch.id, nummer, einsatz: tisch.einsatz })
+            setMeldung(`Tisch ${nummer} ausgewählt. Einsatz: ${tisch.einsatz} Token.`)
+          }}
+        >
+          Tisch {nummer} – {tisch?.einsatz ?? standardEinsatz} Token
+          {wartung && <><br />{wartungsmeldung}</>}
+        </button>
+      )
+    })}
   </>
 ) : (
   <div className="lobby-tisch">

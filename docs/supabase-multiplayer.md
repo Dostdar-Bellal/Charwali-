@@ -1,33 +1,18 @@
 # Supabase für den Multiplayer-Client
 
-Der Client auf Basis von `1c31599` verwendete direkte Updates auf
-`charwali_spiele` sowie die vorhandenen Buchungs- und Austeil-RPCs. Im
-Repository lagen keine Supabase-Migrationen. Der korrigierte Client benötigt
-den unten beschriebenen RPC. Vor einer Bereitstellung müssen seine
-Implementierung und die bestehenden Definitionen gemeinsam in einer
-isolierten Supabase-Instanz geprüft werden.
+Die Migration `supabase/migrations/202612010001_charwali_multiplayer.sql`
+basiert auf dem Schemaexport des Supabase-Projekts. Sie verwendet die
+vorhandenen Tabellen, Pack-Spalten und Buchungsfunktionen. Beim Anwenden
+werden keine Konten, Guthaben oder Spielzeilen umgeschrieben. Die
+Migration und der neue Client müssen zusammen bereitgestellt werden,
+da die Migration ältere direkte Spiel- und Kartenupdates sperrt.
 
-## Benötigte vorhandene Definitionen
-
-Ein Schema-only-Export oder die Originalmigrationen reichen. Inhalte der
-Tabellen, Kontodaten und Schlüssel werden dafür nicht benötigt.
-
-- `public.charwali_tische`, `public.charwali_sitzplaetze`,
-  `public.charwali_spiele` und `public.charwali_spieler_karten`, jeweils mit
-  Spaltentypen, Defaults, Constraints, Indizes, Triggern, Grants und
-  RLS-Policies. Relevant sind insbesondere die eindeutige aktive Spielzeile
-  je Tisch, private Lesezugriffe auf Karten sowie die Sperrung der
-  Sitzplatzfreigabe während einer laufenden Hand.
-- `public.spielstaende`, `public.charwali_profile` und alle darin
-  referenzierten Guthaben- oder Buchungstabellen mit Triggern, Grants
-  und RLS-Policies. Dazu gehören die Funktionen für das Initialisieren
-  bestehender Guthaben, Einsatzbuchungen und Auszahlungen.
-- Vollständige Funktionsdefinitionen einschließlich Signaturen, Rückgabetypen,
-  Rollen und Grants für `charwali_tisch_beitreten`,
-  `charwali_tisch_verlassen`, `charwali_spiel_einsatz_buchen` und
-  `charwali_karten_austeilen` samt der von ihnen aufgerufenen Helfer.
-- Die Supabase-Realtime-Publikation für `charwali_spiele` und
-  `charwali_sitzplaetze` sowie die zugehörigen Leserechte.
+Legacy-Spiele ohne Revisionsnummer werden nur im unbebuchten Wartezustand
+übernommen. Alte Spiele mit unklarer Abrechnung brauchen eine Prüfung pro
+Tisch. Aktive neue Hände behalten ihre Sitzplätze auch bei einer
+Verbindungsunterbrechung. Betroffene Spieler können mit demselben Konto
+wieder beitreten. Eine automatische Erstattung für aufgegebene Hände ist
+nicht Teil der bestehenden Abrechnung.
 
 ## Vertrag des neuen RPC
 
@@ -52,7 +37,7 @@ Freigabe auslösen.
 | `weiterspielen` | Startet an einem vollständigen Tisch eine neue Hand mit dem Gewinner der vierten Runde bzw. dem Vierling-Gewinner als Geber. Bucht den neuen Einsatz genau einmal oder belässt bei Ablehnung die alte Auswertung und alle Guthaben. |
 | `verlassen` | Gibt beim Spielabschluss ausschließlich den eigenen Platz frei. Verändert weder Guthaben noch die Auswertung der übrigen Spieler. |
 
-Öffentlich lesbarer Zustand für Tischmitglieder in `charwali_spiele`:
+Gemeinsamer lesbarer Zustand für angemeldete Spieler in `charwali_spiele`:
 
 - `phase` und `kartengeber_id` als Spalten. `spielstatus` enthält
   `revision`, eine pro Hand eindeutige `handId` sowie `topf`.
@@ -70,8 +55,3 @@ Freigabe auslösen.
   keine Guthaben. Serverseitige Auszahlungen müssen vorhandene
   Spielstandfelder erhalten und dürfen bei einem fehlenden Guthabensatz
   keinen Ersatzwert anlegen.
-
-Der alte Client schreibt Tischphasen direkt. Die Migration muss solche
-Schreibzugriffe unterbinden und laufende alte Spiele vor der Umschaltung
-prüfen. Ein pauschaler Reset von Konto-, Guthaben- oder Spieldaten ist
-für diesen Übergang ungeeignet.

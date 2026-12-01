@@ -120,7 +120,7 @@ export default function App() {
   const handId = status.handId
   const fertigIds = status.fertigIds ?? []
   const eigenePacksFertig = fertigIds.includes(benutzerId)
-  const serverPhase = onlineSpiel?.phase ?? 'bereit'
+  const serverPhase = onlineSpiel?.phase === 'warten' ? 'bereit' : onlineSpiel?.phase ?? 'bereit'
   const phase = serverPhase === 'verteilen' && geladeneHand === handId && !eigenePacksFertig
     ? 'packs'
     : serverPhase

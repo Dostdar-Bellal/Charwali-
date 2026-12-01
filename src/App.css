@@ -819,6 +819,62 @@ css
     0 0 18px #39ff75,
     0 0 30px rgba(57, 255, 117, 0.5);
 }
+.gemeinsamer-topf {
+  position: relative;
+  overflow: visible;
+}
+
+.token-flug-animation {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 20;
+}
+
+.fliegender-token {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  font-size: 25px;
+  opacity: 0;
+  animation: tokenZumTopf 1.2s ease-in-out forwards;
+}
+
+.token-0 {
+  --start-x: -140px;
+  --start-y: -90px;
+  animation-delay: 0s;
+}
+
+.token-1 {
+  --start-x: 140px;
+  --start-y: -90px;
+  animation-delay: 0.1s;
+}
+
+.token-2 {
+  --start-x: -140px;
+  --start-y: 90px;
+  animation-delay: 0.2s;
+}
+
+.token-3 {
+  --start-x: 140px;
+  --start-y: 90px;
+  animation-delay: 0.3s;
+}
+
+@keyframes tokenZumTopf {
+  0% {
+    transform: translate(var(--start-x), var(--start-y)) scale(1);
+    opacity: 1;
+  }
+
+  100% {
+    transform: translate(-50%, -50%) scale(0.2);
+    opacity: 0;
+  }
+}
 .tisch-mitte .gemeinsamer-topf strong {
   font-size: 18px;
   font-weight: bold;
@@ -1124,4 +1180,45 @@ css
   to {
     box-shadow: 0 0 18px #39ff75, 0 0 30px #168047;
   }
+}
+.sortier-countdown {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 150px;
+  height: 100px;
+  margin: 15px auto;
+  border: 3px solid #39ff75;
+  border-radius: 8px;
+  background: #101b16;
+  color: #39ff75;
+  font-size: 15px;
+  font-weight: bold;
+  box-shadow: 0 0 12px rgba(57, 255, 117, 0.4);
+}
+
+.sortier-countdown strong {
+  font-size: 34px;
+  line-height: 1.3;
+}
+/* Countdown: Grün */
+.sortier-countdown.zeit-gruen {
+  border-color: #39ff75;
+  color: #39ff75;
+  box-shadow: 0 0 12px rgba(57, 255, 117, 0.5);
+}
+
+/* Countdown: Gelb */
+.sortier-countdown.zeit-gelb {
+  border-color: #ffd43b;
+  color: #ffd43b;
+  box-shadow: 0 0 12px rgba(255, 212, 59, 0.5);
+}
+
+/* Countdown: Rot */
+.sortier-countdown.zeit-rot {
+  border-color: #ff3333;
+  color: #ff3333;
+  box-shadow: 0 0 15px rgba(255, 51, 51, 0.7);
 }

@@ -503,8 +503,7 @@ console.log('TEST:', benutzer, spielstandGeladen)
     }
 
     const timer = setTimeout(() => {
-      const kartengeberIndex = spielerNamen.indexOf(kartengeber)
-      const startIndex = (kartengeberIndex + 1) % 4
+      const startIndex = (kartengeber + 1) % 4
       const spielerIndex = (startIndex + ausgeteilteKarten) % 4
       const karte = restDeck[ausgeteilteKarten]
       const neueAnzahl = ausgeteilteKarten + 1
@@ -530,13 +529,13 @@ console.log('TEST:', benutzer, spielstandGeladen)
     }, 100)
 
     return () => clearTimeout(timer)
-  }, [phase, restDeck, ausgeteilteKarten, kartengeber])
+  }, [phase, restDeck, ausgeteilteKarten, kartengeber, spielerNamen])
 useEffect(() => {
   const spielLaeuft = ![
     'bereit',
-    'fertig',
     'vierling',
     'beendet',
+    'auswertung',
   ].includes(phase)
 
   if (!spielLaeuft) return
@@ -566,31 +565,14 @@ useEffect(() => {
   }, [phase, haende])
 
   function kartenZiehen() {
-    console.log('Token:', token, 'Einsatz:', einsatz, 'Gebucht:', einsatzGebucht)
-  // Einsatz nur beim ersten Ziehen abbuchen.
-  if (token.some((stand) => stand < einsatz)) {
-  setMeldung('Spiel nicht möglich: Ein Spieler hat zu wenig Token!')
-  return
-}
-
-if (!einsatzGebucht) {
-    if (token.some((stand) => stand < einsatz)) {
-  setMeldung('Mindestens ein Spieler hat nicht genügend Token für diesen Tisch.')
-  return
-}
-    setToken((bisherigeToken) =>
-      bisherigeToken.map((stand) => stand - einsatz),
-    )
-    setEinsatzGebucht(true)
-    setTopf(einsatz * 4)
-  }
+    if (!einsatzGebucht) return
 
   // Beim ersten Ziehen spielen alle vier mit.
   // Bei Gleichstand ziehen nur die betroffenen Spieler erneut.
   const spielerZumZiehen =
     gleichstandSpieler.length > 0
       ? gleichstandSpieler
-      : spielerNamen
+      : spielerNamen.map((_, index) => index)
 
   const gezogeneKarten = mischen(neuesDeck()).slice(
     0,
@@ -622,15 +604,15 @@ if (!einsatzGebucht) {
 console.log('Gezogene Karten:', ziehungenMitSpieler)
   // Wenn mehrere Spieler die höchste Karte haben:
   if (spielerMitHoechsterKarte.length > 1) {
-    const namen = spielerMitHoechsterKarte.map(
+    const sitze = spielerMitHoechsterKarte.map(
       (eintrag) => eintrag.spieler,
     )
 
-    setGleichstandSpieler(namen)
+    setGleichstandSpieler(sitze)
     setPhase('bereit')
     setMeldung(
       'Gleichstand! Nur ' +
-        namen.join(' und ') +
+        sitze.map((index) => spielerNamen[index]).join(' und ') +
         ' ziehen erneut.',
     )
     return
@@ -645,14 +627,20 @@ console.log('Gezogene Karten:', ziehungenMitSpieler)
   setRestDeck([])
   setAusgeteilteKarten(0)
   setPhase('neuerGeber')
-  setMeldung(gewinner + ' hat die höchste Karte gezogen und ist Kartengeber.')
+  setMeldung(spielerNamen[gewinner] + ' hat die höchste Karte gezogen und ist Kartengeber.')
 }
 
- function weiterSpielen() {
+  function weiterSpielen() {
   const gewinnerIndex = rundeErgebnisse[3]?.gewinner
-if (gewinnerIndex !== undefined) {
-  setKartengeber(spielerNamen[gewinnerIndex])
-}
+  if (phase !== 'auswertung' || runde !== 3 || gewinnerIndex === undefined) return
+
+  if (token.some((stand) => stand < einsatz)) {
+    setMeldung('Mindestens ein Spieler hat nicht genügend Token.')
+    return
+  }
+
+  setToken((alt) => alt.map((stand) => stand - einsatz))
+  setKartengeber(gewinnerIndex)
   setZiehungen([])
   setHaende([[], [], [], []])
   setRestDeck([])
@@ -668,6 +656,7 @@ if (gewinnerIndex !== undefined) {
  
   setSortierteHand([])
   setAblegeKarte(null)
+  setAbgelegteRestkarten([])
   setGezogeneKarteId(null)
 
   setTopf(einsatz * 4)
@@ -686,12 +675,15 @@ function spielBeenden() {
 }
 function neuesSpiel() {
   setZiehungen([])
+  setGleichstandSpieler([])
+  setKartengeber(null)
 
   setHaende([[], [], [], []])
   setRestDeck([])
   setAusgeteilteKarten(0)
   setMeldung('Bereit? Ziehe zuerst vier Karten, um den Kartengeber zu bestimmen.')
   setAblegeKarte(null)
+  setAbgelegteRestkarten([])
   setSortierteHand([])
   setPacks([[], [], [], []])
   setRunde(0)
@@ -714,7 +706,7 @@ setEinsatzBestaetigt([false, false, false, false])
 
 }
   function kartenVerteilen() {
-    if (phase !== 'gezogen' && phase !== 'neuerGeber') return
+    if (kartengeber === null || (phase !== 'gezogen' && phase !== 'neuerGeber')) return
 
     const deck = mischen(neuesDeck())
 
@@ -1085,8 +1077,7 @@ for (let i = 0; i < 3; i++) {
   setPacks(allePacks)
   
 
-  const kartengeberIndex = spielerNamen.indexOf(kartengeber)
-  const startIndex = (kartengeberIndex + 1) % 4
+  const startIndex = (kartengeber + 1) % 4
 
   setRunde(0)
   setAufdeckReihenfolge([
@@ -1267,58 +1258,12 @@ setTopf((alt) => Math.max(0, alt - einsatz))
 
 
 function naechsteRundeStarten() {
-  // Darf nach der abgeschlossenen 1., 2. oder 3. Runde starten,
-  // wenn alle vier Packs sichtbar sind, oder nach Runde 4 zum Beenden.
-  const naechsteRundeErlaubt =
-    (phase === 'runde' && aufdeckPosition === 4 && runde < 3) ||
-    (phase === 'auswertung' && runde === 3)
-
-  if (!naechsteRundeErlaubt) return
+  if (phase !== 'runde' || aufdeckPosition !== 4 || runde >= 3) return
 
   const letzteAuswertung = rundeErgebnisse[runde]
   if (!letzteAuswertung) return
 
   const gewinnerIndex = letzteAuswertung.gewinner
-
-  // Nach der vierten Runde beginnt ein neues Spiel.
-  if (runde >= 3) {
-    const neuerKartengeber = spielerNamen[gewinnerIndex]
-
-    setKartengeber(neuerKartengeber)
-
-    // Rundenergebnisse und Karten zurücksetzen.
-    // Die bisherigen Gesamtgewinne bleiben erhalten.
-    setRunde(0)
-    setRundeErgebnisse([])
-    setAktuelleAufdeckungen([])
-    setAufdeckPosition(0)
-    setAufdeckReihenfolge([])
-    setVierlingGewinner(null)
-    setVierlingRang(null)
-
-    setZiehungen([])
-    setHaende([[], [], [], []])
-    setRestDeck([])
-    setAusgeteilteKarten(0)
-    setPacks([[], [], [], []])
-    
-    setSortierteHand([])
-    setAblegeKarte(null)
-    setGezogeneKarteId(null)
-
-        setTopf(0)
-
-    // Der Gewinner der vierten Runde bleibt Kartengeber.
-    // Das neue Spiel wird erst durch „Neues Spiel“ gestartet.
-    setPhase('fertig')
-    setMeldung(
-      'Spiel beendet. Neuer Kartengeber: ' +
-        neuerKartengeber +
-        '. Klicke auf „Neues Spiel“, um weiterzuspielen.',
-    )
-
-    return
-  }
 
   // Die nächste Runde beginnt rechts vom Gewinner.
   const naechsteRunde = runde + 1
@@ -1451,9 +1396,9 @@ function naechsteRundeStarten() {
     </button>
   )}
 
-  {(phase === 'fertig' || phase === 'vierling') && (
+  {(phase === 'auswertung' || phase === 'vierling') && (
     <button type="button" onClick={neuesSpiel}>
-      Neues Spiel
+      Neues Spiel – Lobby
     </button>
   )}
 </div>
@@ -1486,7 +1431,7 @@ function naechsteRundeStarten() {
             {ziehungen.map((eintrag) => (
               <div className="ziehkarte" key={eintrag.spieler}>
                 <Spielkarte karte={eintrag.karte} />
-                <strong>{eintrag.spieler}</strong>
+                <strong>{spielerNamen[eintrag.spieler]}</strong>
 
                 {eintrag.spieler === kartengeber && (
                   <span className="gewinner-markierung">
@@ -1509,7 +1454,7 @@ function naechsteRundeStarten() {
   <h2>CHARWALI</h2>
 {(phase === 'gezogen' || phase === 'neuerGeber') && (
   <div className="kartengeber-anzeige">
-    🃏 Kartengeber: <strong>{kartengeber || 'Noch nicht bestimmt'}</strong>
+    🃏 Kartengeber: <strong>{spielerNamen[kartengeber] ?? 'Noch nicht bestimmt'}</strong>
   </div>
 )} <div className={`gemeinsamer-topf ${topf > 0 ? 'topf-aktiv' : ''}`}>
   <span>🪙 GEMEINSAMER TOPF</span>
@@ -1525,7 +1470,6 @@ function naechsteRundeStarten() {
             {phase === 'packs' && 'Sortiere deine Karten'}
             {phase === 'runde' && `${runde + 1}. Runde`}
             {phase === 'auswertung' && 'Runde ausgewertet'}
-            {phase === 'fertig' && 'Spielrunde beendet'}
             {phase === 'vierling' && 'Vierling gewinnt den Topf'}
           </p>
 
@@ -1543,19 +1487,19 @@ function naechsteRundeStarten() {
                     ? 'links'
                     : 'unten'
             }`}
-            key={name}
+            key={index}
           >
    <h3 className={
   (
     (phase === 'gezogen' || phase === 'neuerGeber') &&
-    kartengeber === name
+    kartengeber === index
   ) ||
   rundeErgebnisse[rundeErgebnisse.length - 1]?.gewinner === index
     ? 'spieler-titel-aktiv'
     : ''
 }>
   {(phase === 'gezogen' || phase === 'neuerGeber') &&
-    kartengeber === name ? '🃏 ' : ''}
+    kartengeber === index ? '🃏 ' : ''}
   {rundeErgebnisse[rundeErgebnisse.length - 1]?.gewinner === index
     ? '🏆 '
     : ''}

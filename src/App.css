@@ -1222,3 +1222,52 @@ css
   color: #ff3333;
   box-shadow: 0 0 15px rgba(255, 51, 51, 0.7);
 }
+.verteil-stapel {
+  position: relative;
+  width: 96px;
+  height: 44px;
+  margin: 4px auto;
+}
+
+.verteil-karte {
+  position: absolute;
+  left: calc(var(--karte-index) * 5px);
+  animation: karte-austeilen var(--karten-intervall) ease-out both;
+}
+
+.verteil-karte .spielkarte {
+  width: 36px;
+  height: 44px;
+  min-width: 0;
+  min-height: 0;
+}
+
+.verteil-karte .kartenmuster {
+  font-size: 10px;
+}
+
+.verteil-phase .spieler.rechts { --verteil-x: -70px; }
+.verteil-phase .spieler.links { --verteil-x: 70px; }
+.verteil-phase .spieler.oben { --verteil-y: 60px; }
+.verteil-phase .spieler.unten { --verteil-y: -60px; }
+
+@keyframes karte-austeilen {
+  from {
+    opacity: 0;
+    visibility: hidden;
+    transform: translate(var(--verteil-x, 0), var(--verteil-y, 0));
+  }
+
+  to {
+    opacity: 1;
+    visibility: visible;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .verteil-karte {
+    --verteil-x: 0;
+    --verteil-y: 0;
+    animation-timing-function: step-start;
+  }
+}

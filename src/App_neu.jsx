@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import './App.css'
+import kartentonUrl from './assets/spielkarte.mp3'
 import { supabase } from './supabaseClient.js'
 import { istVierling, sortiereHand, vergleichePacks, werte } from './spielregeln.js'
 
@@ -10,6 +11,8 @@ const leerePacks = () => [[], [], [], []]
 const verdeckteKarten = Array.from({ length: 3 }, (_, id) => ({ id }))
 const sitzSpalten = 'platz_nummer, spieler_id, spieler_name, status, bereit'
 const pollIntervall = 2500
+const kartenIntervall = 100
+const deckGroesse = 52
 function Spielkarte({
   karte,
   verdeckt = false,
@@ -95,6 +98,9 @@ export default function App() {
   const [onlineSpiel, setOnlineSpiel] = useState(null)
   const [onlineSitzplaetze, setOnlineSitzplaetze] = useState([])
   const [geladeneHand, setGeladeneHand] = useState(null)
+  const [verteilung, setVerteilung] = useState(null)
+  const [freigegebeneRunde, setFreigegebeneRunde] = useState(null)
+  const kartenton = useRef(null)
   const [beschaeftigt, setBeschaeftigt] = useState(false)
   const laufendeAktion = useRef(false)
   const aktualisieren = useRef(() => {})
@@ -127,7 +133,8 @@ export default function App() {
     ? []
     : [1, 2, 3, 0].map((abstand) => sitze[(eigenerSitz + abstand) % 4])
   const spielerNamen = sitzNamen.map((name, index) => sichtbareSitze[index]?.spieler_name || name)
-  const nameFuer = (id) => sitze.find((platz) => platz.spieler_id === id)?.spieler_name || 'Spieler'
+  const nameFuer = (id) => onlineSpiel?.spielstatus?.spielerNamen?.[id] ||
+    sitze.find((platz) => platz.spieler_id === id)?.spieler_name || 'Spieler'
   const kartengeber = onlineSpiel?.kartengeber_id ? nameFuer(onlineSpiel.kartengeber_id) : null
   const istKartengeber = eigenerSitz >= 0 && onlineSpiel?.kartengeber_id === benutzerId
 
@@ -137,23 +144,33 @@ export default function App() {
   const fertigIds = status.fertigIds ?? []
   const eigenePacksFertig = fertigIds.includes(benutzerId)
   const serverPhase = onlineSpiel?.phase === 'warten' ? 'bereit' : onlineSpiel?.phase ?? 'bereit'
-  const phase = serverPhase === 'verteilen' && geladeneHand === handId && !eigenePacksFertig
+  const verteilStart = Date.parse(status.verteilStart)
+  const verteilAktiv = serverPhase === 'verteilen' && Number.isFinite(verteilStart) && !eigenePacksFertig
+  const verteilStatus = verteilung?.handId === handId ? verteilung?.status : null
+  const verteilt = !verteilAktiv || verteilStatus === 'fertig'
+  const animationLaeuft = verteilAktiv && !verteilt
+  const phase = serverPhase === 'verteilen' && verteilt && handId && geladeneHand === handId && !eigenePacksFertig
     ? 'packs'
     : serverPhase
+  const spielAbgeschlossen = ['auswertung', 'fertig', 'vierling'].includes(phase)
   const ziehungen = (status.ziehungen ?? []).filter((eintrag) => eintrag.spielerId)
   const gleichstandSpieler = status.gleichstandSpieler ?? []
   const runde = status.runde ?? 0
   const aufdeckReihenfolge = status.aufdeckReihenfolge ?? []
   const aufdeckPosition = status.aufdeckPosition ?? 0
-  const aktuelleAufdeckungen = status.aktuelleAufdeckungen ?? []
-  const rundeErgebnisse = status.rundeErgebnisse ?? []
-  const letzterGewinner = rundeErgebnisse.at(-1)?.gewinnerId
+  const letztesErgebnis = status.rundeErgebnisse?.at(-1)
+  const letzterGewinner = phase === 'vierling' ? onlineSpiel?.kartengeber_id : letztesErgebnis?.gewinnerId
+  const naechsterAufdecker = aufdeckReihenfolge[aufdeckPosition]
+  const naechsteRundeAb = status.rundeStartetAm
+  const rundenPause = phase === 'runde' && aufdeckPosition === 0 &&
+    Boolean(naechsteRundeAb) && freigegebeneRunde !== naechsteRundeAb
+  const aktuelleAufdeckungen = (rundenPause ? letztesErgebnis?.packs : status.aktuelleAufdeckungen) ?? []
   const vierlingRang = status.vierlingRang
   const topf = status.topf ?? 0
   const alleBereit = sitze.length === 4 && sitze.every((platz) => platz.spieler_id && platz.bereit)
-  const kannAufdecken = eigenerSitz >= 0 && (aufdeckPosition < 4
-    ? aufdeckReihenfolge[aufdeckPosition] === benutzerId
-    : runde < 3 && letzterGewinner === benutzerId)
+  const kannAufdecken = phase === 'runde' && eigenerSitz >= 0 && !rundenPause &&
+    naechsterAufdecker === benutzerId
+  const geberSitz = sichtbareSitze.findIndex((platz) => platz.spieler_id === onlineSpiel?.kartengeber_id)
 
   useEffect(() => {
     const id = tischId ?? gewählterTisch?.id
@@ -231,7 +248,46 @@ export default function App() {
   }, [benutzerId, tischId])
 
   useEffect(() => {
-    if (!benutzerId || !tischId || serverPhase !== 'verteilen' || !handId || eigenePacksFertig) return
+    if (!verteilAktiv || !handId) return
+
+    const wartezeit = verteilStart - Date.now()
+    // Eine bereits abgeschlossene Verteilung beim Wiedereintritt nicht wiederholen.
+    const abgeschlossen = wartezeit <= -deckGroesse * kartenIntervall
+    const timer = setTimeout(() => setVerteilung({ handId, status: abgeschlossen ? 'fertig' : 'laeuft' }),
+      Math.max(0, wartezeit))
+    return () => clearTimeout(timer)
+  }, [handId, verteilAktiv, verteilStart])
+
+  useEffect(() => {
+    if (!verteilAktiv || verteilStatus !== 'laeuft') return
+
+    const ton = kartenton.current
+    const quellen = []
+    if (ton?.aufnahme && ton.audio.state === 'running') {
+      const beginn = ton.audio.currentTime
+      for (let nummer = 0; nummer < deckGroesse; nummer += 1) {
+        const quelle = ton.audio.createBufferSource()
+        quelle.buffer = ton.aufnahme
+        quelle.connect(ton.audio.destination)
+        quelle.start(beginn + nummer * kartenIntervall / 1000)
+        quellen.push(quelle)
+      }
+    }
+
+    return () => {
+      for (const quelle of quellen) quelle.stop()
+    }
+  }, [verteilAktiv, verteilStatus])
+
+  useEffect(() => {
+    if (!rundenPause) return
+    const timer = setTimeout(() => setFreigegebeneRunde(naechsteRundeAb),
+      Math.max(0, Date.parse(naechsteRundeAb) - Date.now()))
+    return () => clearTimeout(timer)
+  }, [naechsteRundeAb, rundenPause])
+
+  useEffect(() => {
+    if (!benutzerId || !tischId || serverPhase !== 'verteilen' || !handId || eigenePacksFertig || !verteilt) return
 
     let aktiv = true
     let laedt = false
@@ -265,7 +321,7 @@ export default function App() {
       aktiv = false
       clearInterval(intervall)
     }
-  }, [benutzerId, tischId, serverPhase, handId, eigenePacksFertig])
+  }, [benutzerId, tischId, serverPhase, handId, eigenePacksFertig, verteilt])
 
   useEffect(() => {
     if (phase !== 'packs') return
@@ -425,6 +481,10 @@ const anmelden = async () => {
     setOnlineSpiel(null)
     setOnlineSitzplaetze([])
     setGeladeneHand(null)
+    setVerteilung(null)
+    setFreigegebeneRunde(null)
+    setSortierZeit(90)
+    setMeldung('')
     setSortierteHand([])
     setPacks(leerePacks())
     setAblegeKarte(null)
@@ -498,19 +558,32 @@ const anmelden = async () => {
   }
 
   function weiterSpielen() {
-    if (phase === 'auswertung' || phase === 'fertig' || phase === 'vierling') {
+    if (spielAbgeschlossen) {
       return spielAktion('weiterspielen')
     }
   }
 
   function neuesSpiel() {
-    if (phase === 'auswertung' || phase === 'fertig' || phase === 'vierling') {
+    if (spielAbgeschlossen) {
       return spielAktion('verlassen', {}, tischZuruecksetzen)
     }
   }
 
   function spielBetreten() {
     if (!gewählterTisch || !benutzerId) return
+    const Audio = window.AudioContext || window.webkitAudioContext
+    if (Audio) {
+      if (!kartenton.current) {
+        const ton = { audio: new Audio(), aufnahme: null }
+        kartenton.current = ton
+        fetch(kartentonUrl)
+          .then((antwort) => antwort.arrayBuffer())
+          .then((daten) => ton.audio.decodeAudioData(daten))
+          .then((aufnahme) => { ton.aufnahme = aufnahme })
+          .catch(() => {})
+      }
+      kartenton.current.audio.resume().catch(() => {})
+    }
     return tischAktion(async () => {
       const { data, error } = await supabase.rpc('charwali_tisch_beitreten', {
         p_tisch_nummer: gewählterTisch.nummer,
@@ -790,9 +863,7 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
 }
   async function naechsteAufdeckung() {
     if (phase !== 'runde' || !kannAufdecken) return
-    if (aufdeckPosition === 4) {
-      await spielAktion('naechste_runde')
-    } else if (await spielAktion('aufdecken')) {
+    if (await spielAktion('aufdecken')) {
       spieleCharwaliTon(aufdeckPosition === 3 ? 'gewinnerPack' : 'normal')
       if (aufdeckPosition === 3) spieleCharwaliTon('token')
     }
@@ -1005,7 +1076,7 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
   <>
     <div className="steuerung"> 
  <div className="aktionsleiste">
-  {(phase === 'auswertung' || phase === 'fertig' || phase === 'vierling') && (
+  {spielAbgeschlossen && (
   <>
     <button
       type="button"
@@ -1057,7 +1128,16 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
 </div>
       <section className="statusbereich" aria-live="polite">
         
-        <p>{meldung}</p>
+        {letzterGewinner && (
+          <p><strong>{nameFuer(letzterGewinner)} gewinnt die {phase === 'vierling' ? 1 : letztesErgebnis.runde}. Runde!</strong></p>
+        )}
+        {phase === 'runde' && !rundenPause && naechsterAufdecker && (
+          <p>{runde + 1}. Runde – {nameFuer(naechsterAufdecker)} deckt auf.</p>
+        )}
+        {spielAbgeschlossen && letzterGewinner && (
+          <p>{nameFuer(letzterGewinner)} ist der nächste Kartengeber.</p>
+        )}
+        {meldung && <p>{meldung}</p>}
 
         
           
@@ -1107,15 +1187,14 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
 
         </section>
       )}
-    <section className={`tisch neuer-tisch ${phase === 'packs' ? 'pack-phase' : ''} ${phase === 'verteilen' ? 'verteil-phase' : ''}`}>
+    <section className={`tisch neuer-tisch ${phase === 'packs' ? 'pack-phase' : ''} ${animationLaeuft ? 'verteil-phase' : ''}`}>
         <div className="tisch-mitte">
   <div className="ornament">✦</div>
   <h2>CHARWALI</h2>
-{(phase === 'gezogen' || phase === 'neuerGeber') && (
+{kartengeber && (
   <div className="kartengeber-anzeige">
-    🃏 Kartengeber: <strong>{kartengeber || 'Noch nicht bestimmt'}</strong>
+    🃏 Kartengeber: <strong>{kartengeber}</strong>
   </div>
-  
 )} <div className={`gemeinsamer-topf ${topf > 0 ? 'topf-aktiv' : ''}`}>
   <span>🪙 GEMEINSAMER TOPF</span>
 
@@ -1125,12 +1204,13 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
           <p>
             {phase === 'bereit' && 'Der Spieltisch ist bereit'}
             {phase === 'gezogen' && 'Der Kartengeber steht fest'}
-            {phase === 'verteilen' && (eigenePacksFertig
+            {animationLaeuft && `${kartengeber} verteilt die Karten.`}
+            {phase === 'verteilen' && !animationLaeuft && (eigenePacksFertig
               ? `Packs gespeichert. ${fertigIds.length} von 4 Spielern sind fertig.`
               : 'Deine Karten werden geladen')}
             {phase === 'sortieren' && 'Deine Karten werden vorbereitet'}
             {phase === 'packs' && 'Sortiere deine Karten'}
-            {phase === 'runde' && `${runde + 1}. Runde`}
+            {phase === 'runde' && `${rundenPause ? runde : runde + 1}. Runde`}
             {phase === 'auswertung' && 'Runde ausgewertet'}
             {phase === 'fertig' && 'Spielrunde beendet'}
             {phase === 'vierling' && 'Vierling gewinnt den Topf'}
@@ -1203,16 +1283,12 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
 
              
    <h3 className={
-  (
-    (phase === 'gezogen' || phase === 'neuerGeber') &&
-    onlineSpiel?.kartengeber_id === sichtbareSitze[index]?.spieler_id
-  ) ||
+  (kartengeber && index === geberSitz) ||
   letzterGewinner && letzterGewinner === sichtbareSitze[index]?.spieler_id
     ? 'spieler-titel-aktiv'
     : ''
 }>
-  {(phase === 'gezogen' || phase === 'neuerGeber') &&
-    onlineSpiel?.kartengeber_id === sichtbareSitze[index]?.spieler_id ? '🃏 ' : ''}
+  {kartengeber && index === geberSitz ? '🃏 ' : ''}
   {letzterGewinner && letzterGewinner === sichtbareSitze[index]?.spieler_id
     ? '🏆 '
     : ''}
@@ -1234,7 +1310,26 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
 <p className="einsatzanzeige">
 
 </p>
-            {phase === 'runde' || phase === 'auswertung' ? (
+            {animationLaeuft && geberSitz >= 0 ? (
+              <div className="verteil-stapel" aria-label="Ausgeteilte Karten">
+                {verteilStatus === 'laeuft' && Array.from({ length: deckGroesse / 4 }, (_, nummer) => (
+                  <div
+                    className="verteil-karte"
+                    key={nummer}
+                    onAnimationEnd={index === geberSitz && nummer === deckGroesse / 4 - 1
+                      ? () => setVerteilung({ handId, status: 'fertig' })
+                      : undefined}
+                    style={{
+                      '--karte-index': nummer,
+                      '--karten-intervall': `${kartenIntervall}ms`,
+                      animationDelay: `${(nummer * 4 + (index - geberSitz + 3) % 4) * kartenIntervall}ms`,
+                    }}
+                  >
+                    <Spielkarte verdeckt />
+                  </div>
+                ))}
+              </div>
+            ) : phase === 'runde' || phase === 'auswertung' ? (
               aktuelleAufdeckungen.some(
                 (eintrag) => eintrag.spielerId === sichtbareSitze[index]?.spieler_id,
               ) ? (

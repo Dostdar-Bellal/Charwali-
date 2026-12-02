@@ -30,12 +30,11 @@ Freigabe auslösen.
 | Aktion | Serverseitiger Übergang |
 | --- | --- |
 | `ziehen` | Prüft vier besetzte und bereite Sitze. Bucht den Einsatz einmal pro Hand. Zieht in der Reihenfolge der festen Sitzplätze und speichert bei eindeutigem Höchstwert die Benutzer-ID in `kartengeber_id`. Bei Gleichstand ziehen nur die Beteiligten erneut, ohne erneute Abbuchung. |
-| `verteilen` | Prüft `kartengeber_id = auth.uid()` und die Geberphase. Mischt ein einziges Deck und speichert 13 Karten pro Spieler, beginnend rechts vom Geber. Schreibt `verteilen` und die vier privaten Hände gemeinsam. |
+| `verteilen` | Prüft `kartengeber_id = auth.uid()` und die Geberphase. Mischt ein einziges Deck und speichert 13 Karten pro Spieler, beginnend rechts vom Geber. Schreibt `verteilen`, die vier privaten Hände und den gemeinsamen Startzeitpunkt. Die Sortierzeit beginnt nach 5,2 Sekunden Austeilanimation. |
 | `packs_speichern` | Akzeptiert `{ handId, packs }` mit vier Listen von Karten-IDs. Prüft Besitz, Eindeutigkeit, Packgröße, Vierling und absteigende Stärke. Speichert die Packs privat. Startet nach der vierten Freigabe Runde eins rechts vom Geber. |
-| `aufdecken` | Prüft, wessen Aufdeckzug ansteht, und veröffentlicht nur dessen gespeichertes Pack für die aktuelle Runde. Nach der vierten Aufdeckung wertet der Server die Runde aus und bucht die Auszahlung in derselben Transaktion genau einmal. Bei Gleichstand gewinnt der zuletzt Aufdeckende. Der höchste Vierling erhält nach Runde eins den ganzen Topf und beendet die Hand. |
-| `naechste_runde` | Beginnt nach dem vierten Aufdecken in Runde eins bis drei die nächste Runde rechts vom Gewinner. |
+| `aufdecken` | Prüft, wessen Aufdeckzug ansteht, und veröffentlicht nur dessen gespeichertes Pack für die aktuelle Runde. Nach der vierten Aufdeckung wertet der Server die Runde aus und bucht die Auszahlung in derselben Transaktion genau einmal. Bei Gleichstand gewinnt der zuletzt Aufdeckende. Nach Runde eins bis drei beginnt die nächste Runde automatisch rechts vom Gewinner. Drei Sekunden lang bleibt die vorherige Aufdeckung sichtbar. Der höchste Vierling erhält nach Runde eins den ganzen Topf und beendet die Hand. |
 | `weiterspielen` | Startet an einem vollständigen Tisch eine neue Hand mit dem Gewinner der vierten Runde bzw. dem Vierling-Gewinner als Geber. Bucht den neuen Einsatz genau einmal oder belässt bei Ablehnung die alte Auswertung und alle Guthaben. |
-| `verlassen` | Gibt beim Spielabschluss ausschließlich den eigenen Platz frei. Verändert weder Guthaben noch die Auswertung der übrigen Spieler. |
+| `verlassen` | Gibt beim Spielabschluss den eigenen Platz frei. Sobald der Tisch leer ist und der Topf nachweislich null beträgt, werden die Hand, ihre Karten und die Auswertung zurückgesetzt. Guthaben werden dabei nicht verändert. |
 
 Gemeinsamer lesbarer Zustand für angemeldete Spieler in `charwali_spiele`:
 
@@ -67,3 +66,17 @@ Guthaben bleiben erhalten. Tisch 3–5 bleiben verfügbar.
 Bei einer späteren Freigabe von Tisch 1 oder 2 muss der jeweilige Altstand
 zuerst gesondert abgeglichen werden. Die Wartungseinstellung ersetzt
 diesen Abgleich nicht.
+
+## Zeitgesteuerte Runden und Tischreset
+
+`202612020001_charwali_runden_und_tischreset.sql` folgt auf die ersten
+beiden Migrationen. Der Client benötigt diese Migration für automatische
+Rundenwechsel. Bereits ausgezahlte Zwischenrunden an verfügbaren Tischen
+werden beim Anwenden weitergeschaltet. Leere Tische mit einer
+abgeschlossenen Hand und einem Topf von null werden beim nächsten
+Beitritt bereinigt, falls sie vor dem Update verlassen wurden.
+Spielstände mit einem fehlenden oder positiven Topfwert bleiben zur
+Prüfung erhalten.
+
+Der Kartenton ist [Contact1.wav von BMacZero](https://freesound.org/people/BMacZero/sounds/96127/),
+bezogen als MP3-Vorschau unter [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).

@@ -29,12 +29,12 @@ Freigabe auslösen.
 
 | Aktion | Serverseitiger Übergang |
 | --- | --- |
-| `ziehen` | Prüft vier besetzte und bereite Sitze. Bucht den Einsatz einmal pro Hand. Zieht in der Reihenfolge der festen Sitzplätze und speichert bei eindeutigem Höchstwert die Benutzer-ID in `kartengeber_id`. Bei Gleichstand ziehen nur die Beteiligten erneut, ohne erneute Abbuchung. |
+| `ziehen` | Erlaubt das Ziehen dem zuerst eingetretenen Spieler und prüft vier besetzte und bereite Sitze. Bucht den Einsatz einmal pro Hand. Zieht in der Reihenfolge der festen Sitzplätze und speichert bei eindeutigem Höchstwert die Benutzer-ID in `kartengeber_id`. Bei Gleichstand ziehen nur die Beteiligten erneut, ohne erneute Abbuchung. |
 | `verteilen` | Prüft `kartengeber_id = auth.uid()` und die Geberphase. Mischt ein einziges Deck und speichert 13 Karten pro Spieler, beginnend rechts vom Geber. Schreibt `verteilen`, die vier privaten Hände und den gemeinsamen Startzeitpunkt. Die Sortierzeit beginnt nach 5,2 Sekunden Austeilanimation. |
 | `packs_speichern` | Akzeptiert `{ handId, packs }` mit vier Listen von Karten-IDs. Prüft Besitz, Eindeutigkeit, Packgröße, Vierling und absteigende Stärke. Speichert die Packs privat. Startet nach der vierten Freigabe Runde eins rechts vom Geber. |
 | `aufdecken` | Prüft, wessen Aufdeckzug ansteht, und veröffentlicht nur dessen gespeichertes Pack für die aktuelle Runde. Nach der vierten Aufdeckung wertet der Server die Runde aus und bucht die Auszahlung in derselben Transaktion genau einmal. Bei Gleichstand gewinnt der zuletzt Aufdeckende. Nach Runde eins bis drei beginnt die nächste Runde automatisch rechts vom Gewinner. Drei Sekunden lang bleibt die vorherige Aufdeckung sichtbar. Der höchste Vierling erhält nach Runde eins den ganzen Topf und beendet die Hand. |
-| `weiterspielen` | Startet an einem vollständigen Tisch eine neue Hand mit dem Gewinner der vierten Runde bzw. dem Vierling-Gewinner als Geber. Bucht den neuen Einsatz genau einmal oder belässt bei Ablehnung die alte Auswertung und alle Guthaben. |
-| `verlassen` | Gibt beim Spielabschluss den eigenen Platz frei. Sobald der Tisch leer ist und der Topf nachweislich null beträgt, werden die Hand, ihre Karten und die Auswertung zurückgesetzt. Guthaben werden dabei nicht verändert. |
+| `weiterspielen` | Nimmt mit `{ handId }` zunächst drei persönliche Zustimmungen entgegen. Danach bestätigt der Gewinner der vierten Runde bzw. der Vierling-Gewinner als neuer Geber. Seine Bestätigung prüft alle vier Guthaben und bucht den Einsatz einmalig. Bei fehlendem Guthaben bleiben Zustimmungen, Auswertung und Guthaben erhalten. |
+| `verlassen` | Gibt im unbebuchten Wartezustand oder beim Spielabschluss den eigenen Platz frei. Bei nachweislich leerem Topf werden die abgeschlossene Hand, ihre Karten und die Bereitschaft zurückgesetzt. Die übrigen Spieler behalten ihre Plätze. Guthaben werden dabei nicht verändert. |
 
 Gemeinsamer lesbarer Zustand für angemeldete Spieler in `charwali_spiele`:
 
@@ -80,3 +80,13 @@ Prüfung erhalten.
 
 Der Kartenton ist [Contact1.wav von BMacZero](https://freesound.org/people/BMacZero/sounds/96127/),
 bezogen als MP3-Vorschau unter [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+
+## Eintrittsreihenfolge und Fortsetzung
+
+`202612020002_charwali_tischentscheidungen.sql` muss zusammen mit dem
+aktualisierten Client bereitgestellt werden. Die Migration ergänzt eine
+serverseitige `eintrittsnummer` für jede Sitzbelegung. Bereits belegte Plätze
+werden nach Platznummer eingeordnet, da ihre ursprüngliche Eintrittsreihenfolge
+im verfügbaren Zustand fehlt. Ab dann erhält jede neue Belegung eine eigene
+Eintrittsnummer. Die Zustimmungen zur Fortsetzung stehen als Spieler-IDs in
+`spielstatus.weiterIds` und gehören zur abgeschlossenen Hand.

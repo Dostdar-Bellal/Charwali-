@@ -9,7 +9,7 @@ const tischEinsaetze = [5, 10, 20, 50, 100]
 const sitzNamen = ['Rechter Spieler', 'Mittlerer Spieler', 'Linker Spieler', 'Du']
 const leerePacks = () => [[], [], [], []]
 const verdeckteKarten = Array.from({ length: 3 }, (_, id) => ({ id }))
-const sitzSpalten = 'platz_nummer, spieler_id, spieler_name, status, bereit'
+const sitzSpalten = 'platz_nummer, spieler_id, spieler_name, status, bereit, eintrittsnummer'
 const pollIntervall = 2500
 const kartenIntervall = 100
 const deckGroesse = 52
@@ -160,6 +160,14 @@ export default function App() {
   const aufdeckPosition = status.aufdeckPosition ?? 0
   const letztesErgebnis = status.rundeErgebnisse?.at(-1)
   const letzterGewinner = phase === 'vierling' ? onlineSpiel?.kartengeber_id : letztesErgebnis?.gewinnerId
+  const geberAnzeigeId = spielAbgeschlossen ? letzterGewinner
+    : ['neuerGeber', 'gezogen'].includes(phase) ? onlineSpiel?.kartengeber_id : null
+  const weiterIds = status.weiterIds ?? []
+  const andereStimmen = sitze.filter(({ spieler_id }) =>
+    spieler_id && spieler_id !== letzterGewinner && weiterIds.includes(spieler_id)).length
+  const kannWeiterspielen = Boolean(handId && letzterGewinner && sitze.length === 4 &&
+    sitze.every((platz) => platz.spieler_id) && eigenerSitz >= 0 &&
+    (benutzerId === letzterGewinner ? andereStimmen === 3 : !weiterIds.includes(benutzerId)))
   const naechsterAufdecker = aufdeckReihenfolge[aufdeckPosition]
   const naechsteRundeAb = status.rundeStartetAm
   const rundenPause = phase === 'runde' && aufdeckPosition === 0 &&
@@ -168,6 +176,9 @@ export default function App() {
   const vierlingRang = status.vierlingRang
   const topf = status.topf ?? 0
   const alleBereit = sitze.length === 4 && sitze.every((platz) => platz.spieler_id && platz.bereit)
+  const ersterSpieler = sitze.filter((platz) => platz.spieler_id && platz.eintrittsnummer != null)
+    .sort((a, b) => a.eintrittsnummer - b.eintrittsnummer)[0]?.spieler_id
+  const kannZiehen = alleBereit && ersterSpieler === benutzerId
   const kannAufdecken = phase === 'runde' && eigenerSitz >= 0 && !rundenPause &&
     naechsterAufdecker === benutzerId
   const geberSitz = sichtbareSitze.findIndex((platz) => platz.spieler_id === onlineSpiel?.kartengeber_id)
@@ -191,9 +202,7 @@ export default function App() {
           erneut = false
           const [plaetze, spiel] = await Promise.all([
             supabase.from('charwali_sitzplaetze').select(sitzSpalten).eq('tisch_id', id).order('platz_nummer'),
-            tischId
-              ? supabase.from('charwali_spiele').select('*').eq('tisch_id', id).maybeSingle()
-              : Promise.resolve({ data: null, error: null }),
+            supabase.from('charwali_spiele').select('*').eq('tisch_id', id).maybeSingle(),
           ])
           if (!aktiv) return
           if (!plaetze.error) setOnlineSitzplaetze(plaetze.data)
@@ -503,12 +512,12 @@ const anmelden = async () => {
     }
   }
 
-  async function spielAktion(aktion, argumente = {}, danach) {
-    if (!tischId || eigenerSitz < 0) return false
+  async function spielAktion(aktion, argumente = {}, danach, id = tischId) {
+    if (!id || eigenerSitz < 0) return false
 
     return tischAktion(async () => {
       const { data, error } = await supabase.rpc('charwali_spiel_aktion', {
-        p_tisch_id: tischId,
+        p_tisch_id: id,
         p_revision: revision ?? null,
         p_aktion: aktion,
         p_argumente: argumente,
@@ -548,7 +557,7 @@ const anmelden = async () => {
   }
 
   function kartenZiehen() {
-    if (phase === 'bereit' && alleBereit) return spielAktion('ziehen')
+    if (phase === 'bereit' && kannZiehen) return spielAktion('ziehen')
   }
 
   function kartenVerteilen() {
@@ -558,13 +567,13 @@ const anmelden = async () => {
   }
 
   function weiterSpielen() {
-    if (spielAbgeschlossen) {
-      return spielAktion('weiterspielen')
+    if (spielAbgeschlossen && kannWeiterspielen) {
+      return spielAktion('weiterspielen', { handId })
     }
   }
 
   function neuesSpiel() {
-    if (spielAbgeschlossen) {
+    if (spielAbgeschlossen || (phase === 'bereit' && !handId)) {
       return spielAktion('verlassen', {}, tischZuruecksetzen)
     }
   }
@@ -602,18 +611,10 @@ const anmelden = async () => {
   }
 
   function anderenTischWaehlen() {
-    if (!onlineSitzplaetze.some((platz) => platz.spieler_id === benutzerId)) {
-      tischZuruecksetzen()
-      return
+    if (eigenerSitz >= 0) {
+      return spielAktion('verlassen', {}, tischZuruecksetzen, gewählterTisch?.id)
     }
-    return tischAktion(async () => {
-      const { error } = await supabase.rpc('charwali_tisch_verlassen')
-      if (error) {
-        setMeldung(error.message)
-        return
-      }
-      tischZuruecksetzen()
-    })
+    tischZuruecksetzen()
   }
 
   // Karte aus der Hand in eines der vier Packs legen.
@@ -1080,10 +1081,10 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
   <>
     <button
       type="button"
-      disabled={beschaeftigt}
+      disabled={beschaeftigt || !kannWeiterspielen}
       onClick={weiterSpielen}
     >
-      Weiter spielen
+      {weiterIds.includes(benutzerId) ? 'Zugestimmt' : 'Weiter spielen'}
     </button>
 
     <button
@@ -1096,14 +1097,21 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
   </>
 )}
 {phase === 'bereit' && eigenerSitz >= 0 && (
+  <>
+  {!handId && (
+    <button type="button" disabled={beschaeftigt} onClick={neuesSpiel}>
+      Tisch verlassen
+    </button>
+  )}
   <button type="button" disabled={beschaeftigt} onClick={() => bereitschaftAendern()}>
     {sitze[eigenerSitz].bereit ? 'Nicht mehr bereit' : 'Bereit'}
   </button>
+  </>
 )}
   {phase === 'bereit' && (
     <button
       type="button"
-      disabled={beschaeftigt || !alleBereit}
+      disabled={beschaeftigt || !kannZiehen}
       onClick={kartenZiehen}
     >
       4 Karten ziehen
@@ -1135,7 +1143,7 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
           <p>{runde + 1}. Runde – {nameFuer(naechsterAufdecker)} deckt auf.</p>
         )}
         {spielAbgeschlossen && letzterGewinner && (
-          <p>{nameFuer(letzterGewinner)} ist der nächste Kartengeber.</p>
+          <p>{andereStimmen} von 3 Spielern haben zugestimmt. Danach bestätigt der Kartengeber.</p>
         )}
         {meldung && <p>{meldung}</p>}
 
@@ -1154,10 +1162,10 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
   phase === 'neuerGeber' ||
   (phase === 'bereit' && gleichstandSpieler.length > 0)) && (
         <section className="ziehbereich">
-          <h2>{phase === 'gezogen' ? 'Kartengeber bestimmt' : 'Gezogene Karten'}</h2>
-          <p className="erklaerung">
-            Die höchste Karte bestimmt den Kartengeber.
-          </p>
+          {ziehungen.length > 0 && <h2>Gezogene Karten</h2>}
+          {ziehungen.length > 0 && (
+            <p className="erklaerung">Die höchste Karte bestimmt den Kartengeber.</p>
+          )}
 
           <div className="ziehkarten">
             {ziehungen.map((eintrag) => (
@@ -1191,9 +1199,9 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
         <div className="tisch-mitte">
   <div className="ornament">✦</div>
   <h2>CHARWALI</h2>
-{kartengeber && (
+{geberAnzeigeId && (
   <div className="kartengeber-anzeige">
-    🃏 Kartengeber: <strong>{kartengeber}</strong>
+    🃏 {spielAbgeschlossen ? 'Nächster Kartengeber' : 'Kartengeber'}: <strong>{nameFuer(geberAnzeigeId)}</strong>
   </div>
 )} <div className={`gemeinsamer-topf ${topf > 0 ? 'topf-aktiv' : ''}`}>
   <span>🪙 GEMEINSAMER TOPF</span>
@@ -1202,7 +1210,8 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
 </div>
 
           <p>
-            {phase === 'bereit' && 'Der Spieltisch ist bereit'}
+            {phase === 'bereit' && (sitze.filter((platz) => platz.spieler_id).length < 4
+              ? 'Warte auf Mitspieler' : 'Der Spieltisch ist bereit')}
             {phase === 'gezogen' && 'Der Kartengeber steht fest'}
             {animationLaeuft && `${kartengeber} verteilt die Karten.`}
             {phase === 'verteilen' && !animationLaeuft && (eigenePacksFertig
@@ -1283,12 +1292,11 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
 
              
    <h3 className={
-  (kartengeber && index === geberSitz) ||
-  letzterGewinner && letzterGewinner === sichtbareSitze[index]?.spieler_id
+  geberAnzeigeId && geberAnzeigeId === sichtbareSitze[index]?.spieler_id
     ? 'spieler-titel-aktiv'
     : ''
 }>
-  {kartengeber && index === geberSitz ? '🃏 ' : ''}
+  {geberAnzeigeId && geberAnzeigeId === sichtbareSitze[index]?.spieler_id ? '🃏 ' : ''}
   {letzterGewinner && letzterGewinner === sichtbareSitze[index]?.spieler_id
     ? '🏆 '
     : ''}

@@ -23,14 +23,14 @@ const quotes = (text) => "'" + String(text).replaceAll("'", "''") + "'"
 const spiel = () => JSON.parse(sql(
   `select row_to_json(s) from charwali_spiele s where tisch_id='${tableId}'`,
 ))
-const geld = (guthaben, topf, gebuehren) => {
+const geld = (guthaben, topf, gebuehren, gesamt = 400) => {
   const values = sql(`select
     (select sum((spielstand->>'token')::integer) from spielstaende),
     (select coalesce(sum((spielstatus->>'topf')::integer),0) from charwali_spiele),
     (select coalesce(sum(gebuehr),0) from charwali_gebuehrenbuchungen)`)
     .split('|').map(Number)
   assert.deepEqual(values, [guthaben, topf, gebuehren])
-  assert.equal(values.reduce((sum, amount) => sum + amount), 400)
+  assert.equal(values.reduce((sum, amount) => sum + amount), gesamt)
 }
 const warteAuf = async (test, beschreibung) => {
   const bis = Date.now() + 20000
@@ -70,12 +70,23 @@ function teilePacks(karten, vierling) {
   return vierling ? [quad, ...packs] : packs
 }
 
-async function verteile(vierlingSpieler) {
+async function verteile(vierlingSpieler, nachWechsel = false) {
   const vor = spiel()
   await klick(pageFuer(vor.kartengeber_id), 'Karten verteilen')
+  if (nachWechsel) {
+    await warteAuf(() => spiel().phase === 'verteilen', 'Direkt nach Spielerwechsel verteilt')
+    const danach = spiel()
+    assert.equal(danach.spielstatus.ziehungen, undefined)
+    assert.equal(danach.kartengeber_id, vor.kartengeber_id)
+    geld(416, 80, 4, 500)
+    const wiederholung = await rpc(pageFuer(vor.kartengeber_id), 'verteilen', vor)
+    assert.equal(wiederholung.erfolg, false)
+    assert.deepEqual(spiel(), danach)
+  }
   await alleSehen((page) => page.getByRole('heading', { name: 'Deine vier Packs' }))
   await Promise.all(spieler.map(async ({ id, page }) => {
     assert.equal(await page.locator('.kartengeber-anzeige').count(), 0)
+    assert.equal(await page.getByText('Spielgebühr: 5 %', { exact: true }).count(), 0)
     const karten = JSON.parse(sql(
       `select karten from charwali_spieler_karten where tisch_id='${tableId}' and spieler_id='${id}'`,
     ))
@@ -106,42 +117,60 @@ async function deckeAuf() {
   }
 }
 
-try {
-  for (let index = 0; index < 4; index++) {
-    const name = 'Testspieler ' + (index + 1)
-    const email = `testspieler${index + 1}@example.com`
-    const password = 'Nur-lokal-Charwali-Test-2026'
-    const response = await fetch(new URL('/auth/v1/admin/users', api), {
-      method: 'POST',
-      headers: { authorization: `Bearer ${adminKey}`, apikey: adminKey, 'content-type': 'application/json' },
-      body: JSON.stringify({ email, password, email_confirm: true }),
+async function rpc(page, aktion, vor, p_argumente = {}) {
+  const token = await page.evaluate(() => JSON.parse(sessionStorage.getItem(
+    Object.keys(sessionStorage).find((key) => key.endsWith('-auth-token')),
+  )).access_token)
+  const response = await fetch(new URL('/rest/v1/rpc/charwali_spiel_aktion', api), {
+    method: 'POST',
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ p_tisch_id: tableId, p_revision: vor.spielstatus.revision, p_aktion: aktion, p_argumente }),
+  })
+  return response.json()
+}
+
+async function platzBesetzen(index) {
+  const name = 'Testspieler ' + (index + 1)
+  const email = `testspieler${index + 1}@example.com`
+  const password = 'Nur-lokal-Charwali-Test-2026'
+  const response = await fetch(new URL('/auth/v1/admin/users', api), {
+    method: 'POST',
+    headers: { authorization: `Bearer ${adminKey}`, apikey: adminKey, 'content-type': 'application/json' },
+    body: JSON.stringify({ email, password, email_confirm: true }),
+  })
+  const user = await response.json()
+  assert.ok(response.ok, JSON.stringify(user))
+  const { id } = user
+  assert.match(id, /^[0-9a-f-]{36}$/)
+  sql(`insert into charwali_profile values ('${id}',${quotes(name)});
+    insert into spielstaende values ('${id}','{"token":100,"testfeld":"bleibt"}',now())`)
+  const context = await browser.newContext()
+  const page = await context.newPage()
+  const realtime = { anzahl: 0 }
+  page.on('websocket', (socket) => {
+    if (!socket.url().includes('/realtime/v1/')) return
+    socket.on('framereceived', ({ payload }) => {
+      if (String(payload).includes('"event":"postgres_changes"') ||
+          String(payload).includes('"postgres_changes",')) realtime.anzahl++
     })
-    const user = await response.json()
-    assert.ok(response.ok, JSON.stringify(user))
-    const { id } = user
-    assert.match(id, /^[0-9a-f-]{36}$/)
-    sql(`insert into charwali_profile values ('${id}',${quotes(name)});
-      insert into spielstaende values ('${id}','{"token":100,"testfeld":"bleibt"}',now())`)
-    const context = await browser.newContext()
-    const page = await context.newPage()
-    const realtime = { anzahl: 0 }
-    page.on('websocket', (socket) => {
-      if (!socket.url().includes('/realtime/v1/')) return
-      socket.on('framereceived', ({ payload }) => {
-        if (String(payload).includes('"event":"postgres_changes"') ||
-            String(payload).includes('"postgres_changes",')) realtime.anzahl++
-      })
-    })
-    spieler.push({ id, page, name, realtime })
-    await page.goto(app.href)
-    await page.getByPlaceholder('E-Mail').fill(email)
-    await page.getByPlaceholder('Passwort').fill(password)
-    await klick(page, 'Anmelden')
-    await klick(page, 'Tisch 3 – 20 Token')
-    await page.getByText('Spielgebühr: 5 % vom Bruttogewinn', { exact: false }).waitFor()
-    await klick(page, 'Spiel betreten')
-    await klick(page, 'Bereit')
+  })
+  spieler.push({ id, page, name, realtime })
+  await page.goto(app.href)
+  await page.getByPlaceholder('E-Mail').fill(email)
+  await page.getByPlaceholder('Passwort').fill(password)
+  await klick(page, 'Anmelden')
+  await page.getByRole('button', { name: /Tisch 1 –/ }).waitFor()
+  for (const tisch of [1, 2]) {
+    assert.ok(await page.getByRole('button', { name: new RegExp(`Tisch ${tisch} –`) }).isDisabled())
   }
+  await klick(page, 'Tisch 3 – 20 Token')
+  assert.equal(await page.getByText(/Spielgebühr/).count(), 0)
+  await klick(page, 'Spiel betreten')
+  await klick(page, 'Bereit')
+}
+
+try {
+  for (let index = 0; index < 4; index++) await platzBesetzen(index)
   const ids = await Promise.all(spieler.map(({ page }) => page.evaluate(() => {
     const key = Object.keys(sessionStorage).find((key) => key.endsWith('-auth-token'))
     return JSON.parse(sessionStorage.getItem(key)).user.id
@@ -157,26 +186,54 @@ try {
     await warteAuf(() => spiel().spielstatus.revision > revision, 'Stechen')
   }
   geld(320, 80, 0)
+  await alleSehen((page) => page.getByText('Spielgebühr: 5 %', { exact: true }))
   await verteile()
   for (let runde = 1; runde <= 4; runde++) {
     await deckeAuf()
     const { gewinnerId, brutto, gebuehr, netto } = spiel().spielstatus.auszahlungen.at(-1)
     assert.deepEqual([brutto, gebuehr, netto], [20, 1, 19])
     geld(320 + 19 * runde, 80 - 20 * runde, runde)
-    await alleSehen((page) => page.getByRole('listitem').filter({ hasText: new RegExp(
-      `^${runde}\\. Runde .*Brutto 20 Token.*Gebühr 1 Token.*Auszahlung 19 Token`,
-    ) }))
-    await alleSehen((page) => page.locator('.spieler-titel-aktiv').getByText(
-      spieler.find(({ id }) => id === gewinnerId).name, { exact: false },
-    ))
+    const name = spieler.find(({ id }) => id === gewinnerId).name
+    const zeile = `${runde}. Runde – ${name} gewinnt 19 Token`
+    await Promise.all(spieler.map(async ({ page }) => {
+      await page.getByText(zeile, { exact: true }).waitFor()
+      assert.equal(await page.locator('.statusbereich').getByText(/gewinnt .* Token/).count(), 1)
+      assert.equal(await page.getByText(/Spielgebühr|Gewinnabrechnung/).count(), 0)
+      assert.equal(await page.locator('.spieler-titel-aktiv').getByText(name, { exact: false }).count(), 1)
+      if (runde < 4) {
+        assert.equal(await page.locator('.gewinner-pack').count(), 1)
+        await page.getByText(zeile, { exact: true }).waitFor({ state: 'hidden' })
+        assert.equal(await page.locator('.spieler .vorderseite, .gewinner-pack, .spieler-titel-aktiv').count(), 0)
+      } else {
+        assert.equal(await page.locator('.spieler .karten').count(), 0)
+      }
+    }))
   }
   const geber = spiel().spielstatus.rundeErgebnisse.at(-1).gewinnerId
   await alleSehen((page) => page.locator('.kartengeber-anzeige').filter({ hasText: 'Nächster Kartengeber' }))
-  await Promise.all(spieler.filter(({ id }) => id !== geber).map(({ page }) => klick(page, 'Weiter spielen')))
-  await klick(pageFuer(geber), 'Weiter spielen')
-  await warteAuf(() => spiel().phase === 'neuerGeber', 'Hand nach Einzelzustimmungen gestartet')
+
+  const aussteiger = spieler.find(({ id }) => id !== geber)
+  const tokenVorher = sql(`select spielstand->>'token' from spielstaende where id='${aussteiger.id}'`)
+  sql(`update spielstaende set spielstand=jsonb_set(spielstand,'{token}','19') where id='${aussteiger.id}'`)
+  await aussteiger.page.getByText(/Dein Guthaben reicht für den Einsatz von 20 Token nicht aus/).waitFor()
+  assert.ok(await button(aussteiger.page, 'Weiter spielen').isDisabled())
+  const vor = spiel()
+  const abgelehnt = await rpc(aussteiger.page, 'weiterspielen', vor, { handId: vor.spielstatus.handId })
+  assert.match(abgelehnt.message, /nicht genug Token/)
+  assert.deepEqual(spiel(), vor)
+  sql(`update spielstaende set spielstand=jsonb_set(spielstand,'{token}','${tokenVorher}') where id='${aussteiger.id}'`)
+  geld(396, 0, 4)
+
+  await klick(aussteiger.page, 'Neues Spiel – Lobby')
+  await warteAuf(() => spiel().phase === 'bereit', 'Freier Sitz nach Spielerwechsel')
   assert.equal(spiel().kartengeber_id, geber)
-  geld(316, 80, 4)
+  await aussteiger.page.context().close()
+  spieler.splice(spieler.indexOf(aussteiger), 1)
+  await Promise.all(spieler.map(({ page }) => klick(page, 'Bereit')))
+  await platzBesetzen(4)
+  geld(496, 0, 4, 500)
+  assert.equal(await button(pageFuer(geber), 'Spiel starten').count(), 0)
+  assert.equal(await button(pageFuer(geber), '4 Karten ziehen').count(), 0)
 
   // Nur im lokalen Test eine deterministische zweite Kartenverteilung:
   // Alle 52 Karten genau einmal, der erste Sitz erhält sicher einen Vierling.
@@ -191,18 +248,21 @@ try {
     $$;
     create trigger charwali_test_vierling before insert on public.charwali_spieler_karten
       for each row execute function public.charwali_test_vierling()`)
-  await verteile(spieler[0].id)
+  const vierlingSpieler = sql(`select spieler_id from charwali_sitzplaetze
+    where tisch_id='${tableId}' and platz_nummer=1`)
+  await verteile(vierlingSpieler, true)
   const kartenMenge = sql(`select count(distinct k->>'id')
     from charwali_spieler_karten h, jsonb_array_elements(h.karten) k where h.tisch_id='${tableId}'`)
   assert.equal(kartenMenge, '52')
   await deckeAuf()
   const vierling = spiel()
   assert.equal(vierling.phase, 'vierling')
-  assert.equal(vierling.kartengeber_id, spieler[0].id)
+  assert.equal(vierling.kartengeber_id, vierlingSpieler)
   const { brutto, gebuehr, netto } = vierling.spielstatus.auszahlungen[0]
   assert.deepEqual([brutto, gebuehr, netto], [80, 4, 76])
-  geld(392, 0, 8)
-  await alleSehen((page) => page.getByRole('listitem').filter({ hasText: /Brutto 80 Token.*Gebühr 4 Token.*Auszahlung 76 Token/ }))
+  geld(492, 0, 8, 500)
+  await alleSehen((page) => page.getByText(/1\. Runde – .* gewinnt 76 Token/))
+  await alleSehen((page) => page.locator('.gewinner-pack.vierling-leuchtet'))
   await Promise.all(spieler.map(async ({ id, page }) => {
     const token = sql(`select spielstand->>'token' from spielstaende where id='${id}'`)
     await page.locator('.spieler.unten .tokenstand').getByText(`Token: ${token}`, { exact: true })
@@ -213,8 +273,14 @@ try {
       'Alle vier Sitzungen müssen echte Realtime-Änderungen empfangen.')
   }
   assert.equal(sql('select count(*) from charwali_gebuehrenbuchungen'), '5')
-  assert.equal(sql("select count(*) from spielstaende where spielstand->>'testfeld'='bleibt'"), '4')
-  console.log('Vier unabhängige Chromium-Kontexte: vier reguläre Auszahlungen und ein Vierling geprüft. Gesamtsumme: 400 Token.')
+  assert.equal(sql("select count(*) from spielstaende where spielstand->>'testfeld'='bleibt'"), '5')
+
+  await Promise.all(spieler.filter(({ id }) => id !== vierlingSpieler).map(({ page }) => klick(page, 'Weiter spielen')))
+  await klick(pageFuer(vierlingSpieler), 'Weiter spielen')
+  await warteAuf(() => spiel().phase === 'neuerGeber', 'Hand nach Einzelzustimmungen gestartet')
+  assert.equal(spiel().kartengeber_id, vierlingSpieler)
+  geld(412, 80, 8, 500)
+  console.log('Vier unabhängige Chromium-Kontexte: Rundenauswertung, Spielerwechsel, Guthabensperre, Vierling und Fortsetzung geprüft.')
 } finally {
   await browser.close()
 }

@@ -102,7 +102,10 @@ Laufende Hände und unklare Altstände behalten ihre Sitzplätze und Einsätze.
 Sobald nach einer abgerechneten Hand ein Sitz frei wird, entfernt der Server
 die alten Karten, Packs und Zustimmungen und setzt die Bereitschaft zurück.
 Der Rundensieger behält das Geberrecht, solange er am Tisch bleibt. Wenn alle
-vier bereit sind, startet er über `starten` eine neue Hand zum Tisch-Einsatz.
+vier bereit sind, kann er über „Karten verteilen“ direkt austeilen.
+Die Aktion `verteilen` bucht den Einsatz und teilt die Karten in derselben
+Transaktion aus. Der Server prüft vor jeder einzelnen Zustimmung das
+Guthaben des Spielers und vor der Buchung die Guthaben aller vier Spieler.
 Hat er den Tisch verlassen, zieht der zuerst eingetretene verbleibende Spieler
 bei vier bereiten Spielern erneut für alle vier. Bei unveränderter Besetzung
 gilt weiterhin die individuelle Zustimmung über `weiterspielen`.
@@ -128,8 +131,8 @@ verhindert eine doppelte Buchung. Dieselbe Datenbanktransaktion verringert
 den offenen Topf um brutto, erhöht das Guthaben des Gewinners um netto und
 bucht die Differenz als Gebühr. Der Bestand an einbehaltener Spielgebühr
 ist die Summe der Spalte `gebuehr`. Beim Tischreset bleiben die Belege
-erhalten. Der Client zeigt Brutto, Gebühr und Netto pro Auszahlung sowie
-die bisher einbehaltene Gebühr der aktuellen Hand.
+erhalten. Der Client zeigt den Gebührensatz am Handanfang und danach
+nur das aktuelle Rundenergebnis mit Nettogewinn.
 
 ### Migrationsreihenfolge
 
@@ -143,3 +146,4 @@ angewendet. Danach folgt der Client.
 4. `202612020002_charwali_tischentscheidungen.sql`
 5. `202612030001_charwali_geber_und_tischzustand.sql`
 6. `202612030002_charwali_spielgebuehr.sql`
+7. `202612030003_charwali_fortsetzung_und_verteilung.sql`

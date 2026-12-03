@@ -173,14 +173,19 @@ export default function App() {
   const naechsteRundeAb = status.rundeStartetAm
   const rundenPause = phase === 'runde' && aufdeckPosition === 0 &&
     Boolean(naechsteRundeAb) && freigegebeneRunde !== naechsteRundeAb
-  const aktuelleAufdeckungen = (rundenPause ? letztesErgebnis?.packs : status.aktuelleAufdeckungen) ?? []
-  const sichtbarerPackGewinner = spielAbgeschlossen || rundenPause ? letzterGewinner : null
-  const markierterSpieler = sichtbarerPackGewinner || (phase === 'runde' && aufdeckPosition === 0
-    ? letzterGewinner : null)
+  const regulaeresSpielende = spielAbgeschlossen && phase !== 'vierling'
+  const aktuelleAufdeckungen = regulaeresSpielende ? []
+    : (rundenPause ? letztesErgebnis?.packs : status.aktuelleAufdeckungen) ?? []
+  const sichtbarerPackGewinner = phase === 'vierling' || rundenPause ? letzterGewinner : null
+  const markierterSpieler = spielAbgeschlossen ? letzterGewinner : sichtbarerPackGewinner
   const vierlingRang = status.vierlingRang
   const topf = status.topf ?? 0
-  const auszahlungen = status.auszahlungen ?? []
-  const einbehalteneGebuehr = auszahlungen.reduce((summe, auszahlung) => summe + auszahlung.gebuehr, 0)
+  const ergebnisRunde = phase === 'vierling' ? 1
+    : spielAbgeschlossen || rundenPause ? letztesErgebnis?.runde : null
+  const nettogewinn = status.auszahlungen?.find(({ runde }) => runde === ergebnisRunde)?.netto
+    ?? (phase === 'vierling' ? 4 * status.einsatzProSpieler : status.einsatzProSpieler)
+  const zeigtSpielgebuehr = status.gebuehrProzent != null &&
+    (phase === 'bereit' || phase === 'neuerGeber' || phase === 'gezogen' || animationLaeuft)
   const alleBereit = sitze.length === 4 && sitze.every((platz) => platz.spieler_id && platz.bereit)
   const ersterSpieler = sitze.filter((platz) => platz.spieler_id && platz.eintrittsnummer != null)
     .sort((a, b) => a.eintrittsnummer - b.eintrittsnummer)[0]?.spieler_id
@@ -431,20 +436,28 @@ const [authLaden, setAuthLaden] = useState(false)
   useEffect(() => {
     if (!benutzerId) return
     let aktiv = true
-    supabase.from('spielstaende').select('spielstand').eq('id', benutzerId).maybeSingle()
-      .then(({ data, error }) => {
-        if (!aktiv) return
-        if (error || data?.spielstand?.token == null) {
-          setGuthaben(null)
-          setAuthMeldung(error?.message ?? 'Kein gespeichertes Token-Guthaben gefunden.')
-          return
-        }
-        setGuthaben({ benutzerId, token: data.spielstand.token })
-      })
-    return () => { aktiv = false }
-  }, [benutzerId, tischId, handId, topf])
+    const laden = async () => {
+      const { data, error } = await supabase.from('spielstaende')
+        .select('spielstand').eq('id', benutzerId).maybeSingle()
+      if (!aktiv) return
+      if (error || data?.spielstand?.token == null) {
+        setGuthaben(null)
+        setAuthMeldung(error?.message ?? 'Kein gespeichertes Token-Guthaben gefunden.')
+        return
+      }
+      setGuthaben({ benutzerId, token: data.spielstand.token })
+    }
+    laden()
+    const intervall = tischId && spielAbgeschlossen ? setInterval(laden, pollIntervall) : null
+    return () => {
+      aktiv = false
+      clearInterval(intervall)
+    }
+  }, [benutzerId, tischId, handId, topf, spielAbgeschlossen])
 
   const token = guthaben?.benutzerId === benutzerId ? guthaben?.token : null
+  const zuWenigToken = token != null && Number(token) < gewählterTisch?.einsatz
+  const einsatzVerfuegbar = token != null && Number(token) >= gewählterTisch?.einsatz
 
 const registrieren = async () => {
   const name = anmeldeName.trim()
@@ -588,13 +601,14 @@ const anmelden = async () => {
   }
 
   function kartenVerteilen() {
-    if (istKartengeber && (phase === 'neuerGeber' || phase === 'gezogen')) {
+    if (istKartengeber && (phase === 'neuerGeber' || phase === 'gezogen' ||
+        (phase === 'bereit' && alleBereit))) {
       return spielAktion('verteilen')
     }
   }
 
   function weiterSpielen() {
-    if (spielAbgeschlossen && kannWeiterspielen) {
+    if (spielAbgeschlossen && kannWeiterspielen && einsatzVerfuegbar) {
       return spielAktion('weiterspielen', { handId })
     }
   }
@@ -1040,9 +1054,6 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
       Einsatz: {gewählterTisch.einsatz} Token
     </p>
 
-    <p>Spielgebühr: 5 % vom Bruttogewinn, je Hand auf ganze Token abgerundet.
-    </p>
-
     <p>Dein Guthaben: {token ?? '–'} Token</p>
 <div className="online-sitzplaetze">
   <h3>Spieler am Tisch</h3>
@@ -1111,7 +1122,7 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
   <>
     <button
       type="button"
-      disabled={beschaeftigt || !kannWeiterspielen}
+      disabled={beschaeftigt || !kannWeiterspielen || !einsatzVerfuegbar}
       onClick={weiterSpielen}
     >
       {weiterIds.includes(benutzerId) ? 'Zugestimmt' : 'Weiter spielen'}
@@ -1138,10 +1149,10 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
   </button>
   </>
 )}
-  {phase === 'bereit' && geberAnzeigeId && (
-    <button type="button" disabled={beschaeftigt || !alleBereit || !istKartengeber}
-      onClick={() => spielAktion('starten')}>
-      Spiel starten
+  {phase === 'bereit' && istKartengeber && alleBereit && (
+    <button type="button" disabled={beschaeftigt || !einsatzVerfuegbar}
+      onClick={kartenVerteilen}>
+      Karten verteilen
     </button>
   )}
   {phase === 'bereit' && !geberAnzeigeId && (
@@ -1172,22 +1183,12 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
 </div>
       <section className="statusbereich" aria-live="polite">
         
-        {letzterGewinner && (
-          <p><strong>{nameFuer(letzterGewinner)} gewinnt die {phase === 'vierling' ? 1 : letztesErgebnis.runde}. Runde!</strong></p>
+        {ergebnisRunde != null && letzterGewinner && (
+          <p><strong>{ergebnisRunde}. Runde – {nameFuer(letzterGewinner)} gewinnt {nettogewinn} Token</strong></p>
         )}
-        {status.gebuehrProzent != null && (
-          <div className="gewinnabrechnung">
-            <p>Spielgebühr ({status.gebuehrProzent} %) · bisher einbehalten: {einbehalteneGebuehr} Token</p>
-            {auszahlungen.length > 0 && (
-              <ul aria-label="Gewinnabrechnung">
-                {auszahlungen.map(({ runde, gewinnerId, brutto, gebuehr, netto }) => (
-                  <li key={runde}>
-                    {runde}. Runde · {nameFuer(gewinnerId)} · Brutto {brutto} Token · Gebühr {gebuehr} Token · Auszahlung {netto} Token
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
+        {zeigtSpielgebuehr && <p>Spielgebühr: {status.gebuehrProzent} %</p>}
+        {zuWenigToken && (spielAbgeschlossen || phase === 'bereit') && (
+          <p>Dein Guthaben reicht für den Einsatz von {gewählterTisch.einsatz} Token nicht aus.</p>
         )}
         {phase === 'runde' && !rundenPause && naechsterAufdecker && (
           <p>{runde + 1}. Runde – {nameFuer(naechsterAufdecker)} deckt auf.</p>
@@ -1253,11 +1254,11 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
   <div className="kartengeber-anzeige">
     🃏 {spielAbgeschlossen ? 'Nächster Kartengeber' : 'Kartengeber'}: <strong>{nameFuer(geberAnzeigeId)}</strong>
   </div>
-)} <div className={`gemeinsamer-topf ${topf > 0 ? 'topf-aktiv' : ''}`}>
+)} {!regulaeresSpielende && <div className={`gemeinsamer-topf ${topf > 0 ? 'topf-aktiv' : ''}`}>
   <span>🪙 GEMEINSAMER TOPF</span>
 
   <strong>{topf} Token</strong>
-</div>
+</div>}
 
           <p>
             {phase === 'bereit' && (sitze.filter((platz) => platz.spieler_id).length < 4
@@ -1269,9 +1270,6 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
               : 'Deine Karten werden geladen')}
             {phase === 'sortieren' && 'Deine Karten werden vorbereitet'}
             {phase === 'packs' && 'Sortiere deine Karten'}
-            {phase === 'runde' && `${rundenPause ? runde : runde + 1}. Runde`}
-            {phase === 'auswertung' && 'Runde ausgewertet'}
-            {phase === 'fertig' && 'Spielrunde beendet'}
             {phase === 'vierling' && 'Vierling gewinnt den Topf'}
           </p>
 {phase === 'packs' && (
@@ -1388,7 +1386,7 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
                   </div>
                 ))}
               </div>
-            ) : phase === 'runde' || spielAbgeschlossen ? (
+            ) : phase === 'runde' || phase === 'vierling' ? (
               aktuelleAufdeckungen.some(
                 (eintrag) => eintrag.spielerId === sichtbareSitze[index]?.spieler_id,
               ) ? (
@@ -1449,12 +1447,6 @@ if (ersterFreierPack >= 0) {
                       />
                     ))
                   : null}
-              </div>
-            ) : phase === 'vierling' ? (
-              <div className="karten vierling-bereich mit-vierling">
-                <Spielpack karten={aktuelleAufdeckungen.find(
-                  (eintrag) => eintrag.spielerId === sichtbareSitze[index]?.spieler_id,
-                )?.karten} />
               </div>
             ) : null}
 

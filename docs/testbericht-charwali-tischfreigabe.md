@@ -4,21 +4,34 @@
 
 Die Datenmigration liegt in `supabase/wartung/202612030004_tische_1_und_2_freigeben.sql`.
 Sie wird nach Migration `202612030003` einmalig mit einem Datenbank-Admin
-ausgeführt. Vor dem Ausführen in derselben Datenbanksitzung die unabhängig
-bestätigte UUID des früheren Kartengebers setzen. Die UUID bleibt lokal.
+ausgeführt. Tisch 1 muss in Phase `neuerGeber` und Tisch 2 in Phase
+`runde` sein. Bei beiden muss `kartengeber_id` SQL-NULL sein. Im JSON
+werden `kartengeber: "Makay"`, genau vier alte Ziehungen und
+`gleichstandSpieler: []` erwartet.
+
+Die folgende Abfrage prüft die Kartenbestände für beide Tische in der
+lokal wiederhergestellten Datenbank.
 
 ```sql
-select set_config('charwali.freigabe_altgeber_id', '<lokal bestätigte UUID>', false);
+select t.tisch_nummer,
+       (select count(*) from public.charwali_spieler_karten k where k.tisch_id=t.id) as spieler_karten,
+       (select count(*) from public.charwali_private_karten k where k.tisch_id=t.id) as private_karten
+from public.charwali_tische t
+where t.tisch_nummer in (1, 2)
+order by t.tisch_nummer;
 ```
 
-Die Migration verlangt zwei Wartungstische mit den erwarteten Einsätzen
-und Phasen, je vier freien Sitzen, leeren privaten Kartenbeständen und
-alten Kartenziehungen. Sie bricht bei einem Topf- oder Buchungsmerkmal,
-weiteren ungeklärten Spielfeldern und laufender Sortierung ab. Für den Rundenindex sind
-SQL-NULL und 0 zulässig. Bei einem Prüfungsfehler bleiben die vorhandenen Wartungssperren bestehen. Nach erfolgreicher Anwendung enthält
-`charwali_tisch_altstandsarchiv` je Tisch die vollständigen ursprünglichen
-Tisch-, Sitz- und Spielzeilen. Die Anwendungsrollen haben keinen Zugriff
-auf das Archiv.
+Die Migration verlangt zwei Wartungstische mit den erwarteten Einsätzen,
+je vier freien Sitzen und jeweils null Kartenzeilen in beiden Tabellen.
+Sie prüft die Kartenbestände unter Sperre erneut. Fehlende Tabellen,
+vorhandene Kartenzeilen, Topf- oder Buchungsmerkmale, weitere ungeklärte
+Spielfelder und laufende Sortierung führen zum Abbruch. Für den
+Rundenindex sind SQL-NULL und 0 zulässig.
+
+Vor dem Reset sichert `charwali_tisch_altstandsarchiv` für beide Tische
+die vollständigen ursprünglichen Tisch-, Sitz- und Spielzeilen sowie die
+beiden bestätigten leeren Kartenbestände. Die Anwendungsrollen haben
+keinen Zugriff auf das Archiv.
 
 Die historischen Einsatzbuchungen sind ungeklärt, da Topf und Einsatzbuchung
 im erwarteten Altstand fehlen. Die Migration ändert weder Konten noch
@@ -38,7 +51,7 @@ DOM-Änderungen.
 Für den Browsertest muss die isolierte Testdatenbank alle fünf Tische mit
 je vier freien Sitzen, keine Spielerguthaben und keine Gebührenbelege
 enthalten. Für die Migrationsprüfung werden die erwarteten Altstände
-an Tisch 1 und 2 mit einem synthetischen Geberprofil eingerichtet.
+an Tisch 1 und 2 mit SQL-NULL als Geber-ID und `Makay` im JSON eingerichtet.
 Nach der Freigabe erzwingt `tests/gebuehren/standardkarten.sql` für den
 Test eine Verteilung ohne Vierling, damit an jedem Tisch alle vier
 regulären Runden geprüft werden. Der Trigger gehört nur in die isolierte
@@ -54,20 +67,24 @@ zur Laufzeit und verwendet getrennte Browserkontexte.
 
 ## Migrationsprüfung
 
-In der isolierten PostgreSQL-Datenbank führte ein offener Topf an Tisch 2
-zum vollständigen Rollback. Beide Wartungssperren blieben bestehen, beide
-Spielstände behielten ihre Phase und es entstand kein Archiveintrag. Der
-Aufruf ohne bestätigte Geber-ID und die Wiederholung nach erfolgreicher
-Freigabe wurden abgewiesen.
+Die korrigierte Freigabe wurde in PGlite mit dem synthetischen
+Basisschema, allen sieben Vorgängermigrationen und einer zusätzlichen
+Testtabelle für `charwali_private_karten` geprüft. Die lokale
+Wiederherstellung war in dieser Umgebung nicht verfügbar.
 
-Der erfolgreiche Lauf archivierte beide alten Zustände, setzte beide
-Tische auf `bereit` mit leerem Topf und machte alle fünf Tische in der
-Lobby auswählbar. Eine getrennte Prüfung mit dem gleichen SQL in PGlite
-verglich die archivierten Spielzeilen mit den Originalen und bestätigte
-den Abbruch bei belegtem Sitz oder vorhandenem privatem Kartendatensatz.
-Das vorhandene synthetische Guthaben blieb erhalten.
+Der Test verglich die vollständigen archivierten Zeilen mit den
+Originalen und prüfte den Reset beider Tische. Die übrigen Tische
+sowie die vorhandenen synthetischen Konten, Guthaben und Gebührenbelege
+blieben unverändert. Ein offener Topf, falsche Geberdaten, ein fehlendes
+Gleichstandsfeld, eine abweichende Ziehungsanzahl, ein belegter Sitz und
+Kartenzeilen in jeweils einer der beiden Kartentabellen wurden einzeln
+an Tisch 2 getestet. In jedem Fall blieben die Daten beider Tische
+unverändert und es entstand kein Archiv. Ein Revisionsüberlauf beim
+Reset rollte auch die bereits geschriebenen Archiveinträge zurück. Eine
+fehlende Kartentabelle und der erneute Aufruf nach Freigabe führten
+ebenfalls zum Abbruch.
 
-## Browserergebnis
+## Browserergebnis des vorherigen Testlaufs
 
 Der vollständige Lauf bestand an allen fünf Tischen mit insgesamt
 20 getrennten Chromium-Kontexten. An jedem Tisch durchliefen vier Spieler

@@ -179,6 +179,8 @@ export default function App() {
     ? letzterGewinner : null)
   const vierlingRang = status.vierlingRang
   const topf = status.topf ?? 0
+  const auszahlungen = status.auszahlungen ?? []
+  const einbehalteneGebuehr = auszahlungen.reduce((summe, auszahlung) => summe + auszahlung.gebuehr, 0)
   const alleBereit = sitze.length === 4 && sitze.every((platz) => platz.spieler_id && platz.bereit)
   const ersterSpieler = sitze.filter((platz) => platz.spieler_id && platz.eintrittsnummer != null)
     .sort((a, b) => a.eintrittsnummer - b.eintrittsnummer)[0]?.spieler_id
@@ -1038,6 +1040,9 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
       Einsatz: {gewählterTisch.einsatz} Token
     </p>
 
+    <p>Spielgebühr: 5 % vom Bruttogewinn, je Hand auf ganze Token abgerundet.
+    </p>
+
     <p>Dein Guthaben: {token ?? '–'} Token</p>
 <div className="online-sitzplaetze">
   <h3>Spieler am Tisch</h3>
@@ -1169,6 +1174,20 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
         
         {letzterGewinner && (
           <p><strong>{nameFuer(letzterGewinner)} gewinnt die {phase === 'vierling' ? 1 : letztesErgebnis.runde}. Runde!</strong></p>
+        )}
+        {status.gebuehrProzent != null && (
+          <div className="gewinnabrechnung">
+            <p>Spielgebühr ({status.gebuehrProzent} %) · bisher einbehalten: {einbehalteneGebuehr} Token</p>
+            {auszahlungen.length > 0 && (
+              <ul aria-label="Gewinnabrechnung">
+                {auszahlungen.map(({ runde, gewinnerId, brutto, gebuehr, netto }) => (
+                  <li key={runde}>
+                    {runde}. Runde · {nameFuer(gewinnerId)} · Brutto {brutto} Token · Gebühr {gebuehr} Token · Auszahlung {netto} Token
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
         )}
         {phase === 'runde' && !rundenPause && naechsterAufdecker && (
           <p>{runde + 1}. Runde – {nameFuer(naechsterAufdecker)} deckt auf.</p>

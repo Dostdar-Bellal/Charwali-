@@ -1275,3 +1275,12 @@ css
     animation-timing-function: step-start;
   }
 }
+
+.gewinnabrechnung ul {
+  padding: 0;
+  list-style: none;
+}
+
+.gewinnabrechnung li + li {
+  margin-top: 0.25rem;
+}

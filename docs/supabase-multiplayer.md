@@ -106,3 +106,40 @@ vier bereit sind, startet er über `starten` eine neue Hand zum Tisch-Einsatz.
 Hat er den Tisch verlassen, zieht der zuerst eingetretene verbleibende Spieler
 bei vier bereiten Spielern erneut für alle vier. Bei unveränderter Besetzung
 gilt weiterhin die individuelle Zustimmung über `weiterspielen`.
+
+## Spielgebühr und Abrechnung
+
+`202612030002_charwali_spielgebuehr.sql` aktiviert 5 % für neu begonnene
+Hände. Bereits laufende Hände werden zu ihren bisherigen Konditionen
+abgerechnet. Die Gebühr wird vom Bruttogewinn einbehalten. Normale
+Runden zahlen den Einsatz eines Spielers als Bruttogewinn aus. Bei einem
+Vierling ist der ganze verbleibende Topf der Bruttogewinn.
+
+Token bleiben ganzzahlig. Bei jeder Auszahlung bucht der Server die
+Differenz zwischen der auf ganze Token abgerundeten Gebühr auf alle bisher
+abgerechneten Bruttogewinne der Hand einschließlich dieser Auszahlung und
+der entsprechenden Gebühr vor der Auszahlung. Bei vier Bruttogewinnen zu
+5 Token wird damit insgesamt 1 Token Gebühr gebucht. Ein Vierling mit
+20 Token brutto kostet ebenfalls 1 Token.
+
+Jede neue Auszahlung schreibt einen Beleg nach
+`charwali_gebuehrenbuchungen`. Der Schlüssel aus Hand-ID und Runde
+verhindert eine doppelte Buchung. Dieselbe Datenbanktransaktion verringert
+den offenen Topf um brutto, erhöht das Guthaben des Gewinners um netto und
+bucht die Differenz als Gebühr. Der Bestand an einbehaltener Spielgebühr
+ist die Summe der Spalte `gebuehr`. Beim Tischreset bleiben die Belege
+erhalten. Der Client zeigt Brutto, Gebühr und Netto pro Auszahlung sowie
+die bisher einbehaltene Gebühr der aktuellen Hand.
+
+### Migrationsreihenfolge
+
+Auf einer Datenbank mit dem vorausgesetzten Charwali-Basisschema werden
+nur die jeweils noch ausstehenden Migrationen in dieser Reihenfolge
+angewendet. Danach folgt der Client.
+
+1. `202612010001_charwali_multiplayer.sql`
+2. `202612010002_charwali_tischwartung.sql`
+3. `202612020001_charwali_runden_und_tischreset.sql`
+4. `202612020002_charwali_tischentscheidungen.sql`
+5. `202612030001_charwali_geber_und_tischzustand.sql`
+6. `202612030002_charwali_spielgebuehr.sql`

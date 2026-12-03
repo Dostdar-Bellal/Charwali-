@@ -11,6 +11,7 @@ const leerePacks = () => [[], [], [], []]
 const verdeckteKarten = Array.from({ length: 3 }, (_, id) => ({ id }))
 const sitzSpalten = 'platz_nummer, spieler_id, spieler_name, status, bereit, eintrittsnummer'
 const pollIntervall = 2500
+const anzeigedauerLetzteRunde = 5000
 const kartenIntervall = 100
 const deckGroesse = 52
 function Spielkarte({
@@ -100,6 +101,7 @@ export default function App() {
   const [geladeneHand, setGeladeneHand] = useState(null)
   const [verteilung, setVerteilung] = useState(null)
   const [freigegebeneRunde, setFreigegebeneRunde] = useState(null)
+  const [angezeigteAbschlusshand, setAngezeigteAbschlusshand] = useState(null)
   const kartenton = useRef(null)
   const [beschaeftigt, setBeschaeftigt] = useState(false)
   const laufendeAktion = useRef(false)
@@ -174,9 +176,13 @@ export default function App() {
   const rundenPause = phase === 'runde' && aufdeckPosition === 0 &&
     Boolean(naechsteRundeAb) && freigegebeneRunde !== naechsteRundeAb
   const regulaeresSpielende = spielAbgeschlossen && phase !== 'vierling'
-  const aktuelleAufdeckungen = regulaeresSpielende ? []
-    : (rundenPause ? letztesErgebnis?.packs : status.aktuelleAufdeckungen) ?? []
-  const sichtbarerPackGewinner = phase === 'vierling' || rundenPause ? letzterGewinner : null
+  const zeigtLetztePacks = Boolean(tischGewählt && sichtbareSitze.length === 4 &&
+    regulaeresSpielende && handId && angezeigteAbschlusshand !== handId &&
+    letztesErgebnis?.runde === 4 && letztesErgebnis.packs?.length === 4)
+  const aktuelleAufdeckungen = regulaeresSpielende && !zeigtLetztePacks ? []
+    : (rundenPause || zeigtLetztePacks ? letztesErgebnis?.packs : status.aktuelleAufdeckungen) ?? []
+  const sichtbarerPackGewinner = phase === 'vierling' || rundenPause || zeigtLetztePacks
+    ? letzterGewinner : null
   const markierterSpieler = spielAbgeschlossen ? letzterGewinner : sichtbarerPackGewinner
   const vierlingRang = status.vierlingRang
   const topf = status.topf ?? 0
@@ -319,6 +325,12 @@ export default function App() {
       for (const quelle of quellen) quelle.stop()
     }
   }, [verteilAktiv, verteilStatus])
+
+  useEffect(() => {
+    if (!zeigtLetztePacks) return
+    const timer = setTimeout(() => setAngezeigteAbschlusshand(handId), anzeigedauerLetzteRunde)
+    return () => clearTimeout(timer)
+  }, [handId, zeigtLetztePacks])
 
   useEffect(() => {
     if (!rundenPause) return
@@ -1118,7 +1130,7 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
   <>
     <div className="steuerung"> 
  <div className="aktionsleiste">
-  {spielAbgeschlossen && (
+  {spielAbgeschlossen && !zeigtLetztePacks && (
   <>
     <button
       type="button"
@@ -1193,7 +1205,7 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
         {phase === 'runde' && !rundenPause && naechsterAufdecker && (
           <p>{runde + 1}. Runde – {nameFuer(naechsterAufdecker)} deckt auf.</p>
         )}
-        {spielAbgeschlossen && letzterGewinner && (
+        {spielAbgeschlossen && !zeigtLetztePacks && letzterGewinner && (
           <p>{andereStimmen} von 3 Spielern haben zugestimmt. Danach bestätigt der Kartengeber.</p>
         )}
         {meldung && <p>{meldung}</p>}
@@ -1386,7 +1398,7 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
                   </div>
                 ))}
               </div>
-            ) : phase === 'runde' || phase === 'vierling' ? (
+            ) : phase === 'runde' || phase === 'vierling' || zeigtLetztePacks ? (
               aktuelleAufdeckungen.some(
                 (eintrag) => eintrag.spielerId === sichtbareSitze[index]?.spieler_id,
               ) ? (

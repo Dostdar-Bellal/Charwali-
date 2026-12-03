@@ -1139,6 +1139,10 @@ css
   font-weight: bold;
   text-shadow: 0 0 8px #39ff75;
 }
+.gewinner-pack .spielkarte {
+  box-shadow: 0 0 0 2px #39ff75, 0 0 14px #39ff75;
+}
+
 /* Vierling auf dem Spieltisch hervorheben */
 .vierling-leuchtet {
   padding: 10px !important;

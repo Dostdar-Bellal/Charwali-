@@ -90,3 +90,19 @@ werden nach Platznummer eingeordnet, da ihre ursprüngliche Eintrittsreihenfolge
 im verfügbaren Zustand fehlt. Ab dann erhält jede neue Belegung eine eigene
 Eintrittsnummer. Die Zustimmungen zur Fortsetzung stehen als Spieler-IDs in
 `spielstatus.weiterIds` und gehören zur abgeschlossenen Hand.
+
+## Spielerwechsel und verwaiste Tische
+
+`202612030001_charwali_geber_und_tischzustand.sql` muss vor dem neuen Client
+angewendet werden. Die Lobby prüft den Tisch vor dem ersten Laden und danach
+alle 30 Sekunden. Sitze ohne Lebenszeichen seit mehr als 90 Sekunden werden
+nur im unbebuchten Wartezustand oder nach belegter Abrechnung freigegeben.
+Laufende Hände und unklare Altstände behalten ihre Sitzplätze und Einsätze.
+
+Sobald nach einer abgerechneten Hand ein Sitz frei wird, entfernt der Server
+die alten Karten, Packs und Zustimmungen und setzt die Bereitschaft zurück.
+Der Rundensieger behält das Geberrecht, solange er am Tisch bleibt. Wenn alle
+vier bereit sind, startet er über `starten` eine neue Hand zum Tisch-Einsatz.
+Hat er den Tisch verlassen, zieht der zuerst eingetretene verbleibende Spieler
+bei vier bereiten Spielern erneut für alle vier. Bei unveränderter Besetzung
+gilt weiterhin die individuelle Zustimmung über `weiterspielen`.

@@ -15,7 +15,10 @@ lokal wiederhergestellten Datenbank.
 ```sql
 select t.tisch_nummer,
        (select count(*) from public.charwali_spieler_karten k where k.tisch_id=t.id) as spieler_karten,
-       (select count(*) from public.charwali_private_karten k where k.tisch_id=t.id) as private_karten
+       (select count(*)
+        from public.charwali_private_karten k
+        join public.charwali_spiele s on s.id=k.spiel_id
+        where s.tisch_id=t.id) as private_karten
 from public.charwali_tische t
 where t.tisch_nummer in (1, 2)
 order by t.tisch_nummer;
@@ -69,7 +72,10 @@ zur Laufzeit und verwendet getrennte Browserkontexte.
 
 Die korrigierte Freigabe wurde in PGlite mit dem synthetischen
 Basisschema, allen sieben Vorgängermigrationen und einer zusätzlichen
-Testtabelle für `charwali_private_karten` geprüft. Die lokale
+Testtabelle für `charwali_private_karten` mit den sechs gemeldeten Spalten
+und dem Fremdschlüssel `spiel_id → charwali_spiele(id)` geprüft. Ein
+privater Kartensatz an Tisch 3 wurde bei der Prüfung der Tische 1 und 2
+korrekt ausgeklammert und blieb erhalten. Die lokale
 Wiederherstellung war in dieser Umgebung nicht verfügbar.
 
 Der Test verglich die vollständigen archivierten Zeilen mit den

@@ -65,7 +65,7 @@ begin
     select count(*) into spieler_karten_anzahl
       from public.charwali_spieler_karten where tisch_id=tisch.id;
     select count(*) into private_karten_anzahl
-      from public.charwali_private_karten where tisch_id=tisch.id;
+      from public.charwali_private_karten where spiel_id=spiel.id;
     if spieler_karten_anzahl <> 0 or private_karten_anzahl <> 0 then
       raise exception 'Tisch %: Kartenzeilen vorhanden (charwali_spieler_karten: %, charwali_private_karten: %).',
         soll.nummer, spieler_karten_anzahl, private_karten_anzahl;

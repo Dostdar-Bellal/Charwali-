@@ -257,7 +257,7 @@ function Gluecksrad({ bonus, schliessen, guthabenAktualisieren }) {
         <button type="button" onClick={schliessen} disabled={dreht}>Schließen</button>
       </div>
       <p>{bonus ? 'Einmaliger zusätzlicher Dreh für das Informationsvideo.'
-        : 'Ein kostenloser Dreh alle 24 Stunden. Jeder Dreh gewinnt.'}</p>
+        : 'Ein kostenloser Dreh alle 12 Stunden. Jeder Dreh gewinnt.'}</p>
       {!status && !fehler && <p role="status">Glücksrad wird geladen …</p>}
       {!status && fehler && <button type="button" onClick={() => {
         setFehler(false)
@@ -321,7 +321,7 @@ export default function LobbyExtras({ benutzerId, guthabenAktualisieren, token }
           aria-expanded={offen === 'admin'}>Administration</button>}
       </div>
       {admin && offen === 'admin' && <Administration benutzerId={benutzerId} schliessen={() => setOffen(null)} />}
-      <KostenloseToken kostenlosOeffnen={() => setOffen('rad')} taeglichesRad={offen === 'rad' && rad}
+      <KostenloseToken kostenlosOeffnen={() => setOffen('rad')} kostenlosesRad={offen === 'rad' && rad}
         bonusOeffnen={() => setOffen('bonus')} bonusRad={offen === 'bonus' && rad} bonusVerbraucht={bonusVerbraucht} />
     </>
   )

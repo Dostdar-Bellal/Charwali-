@@ -23,7 +23,13 @@ $$;
 grant usage on schema auth to authenticated, anon;
 SQL
 sql < tests/gebuehren/basisschema.sql
-for migration in supabase/migrations/*.sql; do sql < "$migration"; done
+for migration in supabase/migrations/*.sql; do
+  if [[ "$migration" == *202612040003_* ]]; then
+    sql < tests/lobby/wartezeiten-bestand.sql
+  fi
+  sql < "$migration"
+done
+sql < tests/lobby/wartezeiten.sql
 sql < tests/gebuehren/abrechnung.sql
 sql <<'SQL'
 begin;
@@ -55,7 +61,7 @@ begin
   status := public.charwali_gluecksrad_status();
   assert status->'preise' = '[{"token":5,"wahrscheinlichkeit":30},{"token":10,"wahrscheinlichkeit":30},{"token":20,"wahrscheinlichkeit":20},{"token":50,"wahrscheinlichkeit":15},{"token":100,"wahrscheinlichkeit":4},{"token":200,"wahrscheinlichkeit":1}]';
   gewinn := public.charwali_gluecksrad_drehen(anfrage);
-  assert (gewinn->>'naechsterDreh')::timestamptz - (gewinn->>'serverzeit')::timestamptz = interval '24 hours';
+  assert (gewinn->>'naechsterDreh')::timestamptz - (gewinn->>'serverzeit')::timestamptz = interval '12 hours';
   assert (gewinn->>'gewinn')::int in (5,10,20,50,100,200);
   wiederholung := public.charwali_gluecksrad_drehen(anfrage);
   assert wiederholung->'gewinn' = gewinn->'gewinn';
@@ -72,7 +78,7 @@ begin
 end $$;
 rollback;
 SQL
-echo 'PostgreSQL: Gebührenregression, Konto-ID, Metadaten, Gewinnchancen, 24-Stunden-Sperre und einmalige Gutschrift bestanden'
+echo 'PostgreSQL: Gebührenregression, Konto-ID, Metadaten, Gewinnchancen, 12-Stunden-Sperre und einmalige Gutschrift bestanden'
 
 sql < tests/lobby/infovideo.sql
 konto='00000000-0000-4000-8000-000000000003'
@@ -82,10 +88,13 @@ bonus_eins=$!
 sql -c "$sitzung select public.charwali_infovideo_drehen();" >/dev/null &
 bonus_zwei=$!
 sql -c "$sitzung select public.charwali_gluecksrad_drehen(gen_random_uuid());" >/dev/null &
-taeglich=$!
+freidreh_eins=$!
+sql -c "$sitzung select public.charwali_gluecksrad_drehen(gen_random_uuid());" >/dev/null &
+freidreh_zwei=$!
 wait "$bonus_eins"
 wait "$bonus_zwei"
-wait "$taeglich"
+wait "$freidreh_eins"
+wait "$freidreh_zwei"
 
 sql <<'SQL'
 set request.jwt.claim.sub = '00000000-0000-4000-8000-000000000003';
@@ -109,4 +118,4 @@ begin
 end
 $$;
 SQL
-echo 'PostgreSQL: Videozeit, Kontoabgrenzung, Rollback, parallele Bonus-Einlösung und täglicher Dreh bestanden'
+echo 'PostgreSQL: Videozeit, Kontoabgrenzung, Rollback, parallele Bonus-Einlösung und parallele Freidrehs bestanden'

@@ -85,6 +85,7 @@ function Informationsvideo({ bonusVerbraucht, bonusOffen, bonusOeffnen }) {
         <source src={import.meta.env.BASE_URL + 'charwali-infovideo.mp4'} type="video/mp4" />
         Dein Browser kann das Video nicht abspielen.
       </video>
+      <p>Im Video wird noch die frühere Wartezeit von 24 Stunden genannt. Jetzt gelten 12 Stunden.</p>
       <details>
         <summary>Videotext</summary>
         <ol>
@@ -111,19 +112,22 @@ function Informationsvideo({ bonusVerbraucht, bonusOffen, bonusOeffnen }) {
   )
 }
 
-export default function KostenloseToken({ kostenlosOeffnen, taeglichesRad, bonusOeffnen, bonusRad, bonusVerbraucht }) {
+export default function KostenloseToken({ kostenlosOeffnen, kostenlosesRad, bonusOeffnen, bonusRad, bonusVerbraucht }) {
   return (
     <section className="lobby-extra" id="kostenlose-token" aria-labelledby="token-titel">
       <h3 id="token-titel">Kostenlose Token verdienen</h3>
-      <h4>Tägliches Glücksrad</h4>
-      <button type="button" onClick={kostenlosOeffnen} aria-expanded={Boolean(taeglichesRad)}>Glücksrad</button>
-      {taeglichesRad}
+      <h4>Kostenloses Glücksrad</h4>
+      <p>Alle 12 Stunden ist ein kostenloser Dreh möglich.</p>
+      <button type="button" onClick={kostenlosOeffnen} aria-expanded={Boolean(kostenlosesRad)}>Glücksrad</button>
+      {kostenlosesRad}
       <h4>Werbevideos</h4>
-      <p>Verfügbar, sobald ein Werbeanbieter angebunden ist.</p>
+      <p>Verfügbar, sobald ein Werbeanbieter angebunden ist. Die Wartezeiten gelten getrennt.</p>
       <div className="lobby-extra-aktionen">
-        <button type="button" disabled>Werbevideo ansehen · 10 Token</button>
-        <button type="button" disabled>Werbevideo und Glücksrad</button>
+        <button type="button" disabled aria-describedby="werbetoken-wartezeit">Werbevideo ansehen · 10 Token</button>
+        <button type="button" disabled aria-describedby="werbedreh-wartezeit">Werbevideo und Glücksrad</button>
       </div>
+      <p id="werbetoken-wartezeit">Garantierte 10 Token nach einem Werbevideo · 15 Minuten Wartezeit</p>
+      <p id="werbedreh-wartezeit">Zusätzlicher Glücksraddreh nach einem Werbevideo · 30 Minuten Wartezeit</p>
       <Informationsvideo bonusOeffnen={bonusOeffnen} bonusOffen={Boolean(bonusRad)} bonusVerbraucht={bonusVerbraucht} />
       {bonusRad}
       <h4>YouTube</h4>

@@ -98,7 +98,7 @@ try {
           markierung = null
         }
         const serverzeit = new Date()
-        buchung = new Date(serverzeit.getTime() + 86_400_000).toISOString()
+        buchung = new Date(serverzeit.getTime() + 43_200_000).toISOString()
         return antwort({ serverzeit: serverzeit.toISOString(), naechsterDreh: buchung,
           gewinn: drehantwort === 'gewinn' ? 20 : null })
       }
@@ -198,7 +198,7 @@ try {
   assert.ok(Math.abs(dreh.at(-1).zeit - dreh[0].zeit - 2.34) < 0.001)
   await warten(gewinn)
   await warten('Dein Guthaben: 220 Token')
-  assert.match(await seite.getByRole('timer').innerText(), /^(24:00:00|23:59:5[0-9])$/)
+  assert.match(await seite.getByRole('timer').innerText(), /^(12:00:00|11:59:5[0-9])$/)
   assert.equal(await drehknopf.isDisabled(), true)
   const toene = (await audio()).toene
   assert.deepEqual(toene.slice(20).map(({ frequenz }) => frequenz), gewinnfrequenzen)
@@ -254,6 +254,10 @@ try {
     .getAttribute('href'), '#kostenlose-token')
   assert.equal(await button('Werbevideo ansehen · 10 Token').isDisabled(), true)
   assert.equal(await button('Werbevideo und Glücksrad').isDisabled(), true)
+  await warten('Alle 12 Stunden ist ein kostenloser Dreh möglich.')
+  await warten('Im Video wird noch die frühere Wartezeit von 24 Stunden genannt. Jetzt gelten 12 Stunden.')
+  await warten('Garantierte 10 Token nach einem Werbevideo · 15 Minuten Wartezeit')
+  await warten('Zusätzlicher Glücksraddreh nach einem Werbevideo · 30 Minuten Wartezeit')
   async function youtubeOeffnen(name, ziel) {
     const link = seite.getByRole('link', { name, exact: true })
     assert.equal(await link.getAttribute('href'), ziel)
@@ -303,6 +307,13 @@ try {
   await button('Glücksrad').click()
   await seite.getByRole('timer').waitFor()
   assert.equal(await drehknopf.isDisabled(), true)
+  await warten('Ein kostenloser Dreh alle 12 Stunden. Jeder Dreh gewinnt.')
+  buchung = new Date(Date.now() + 2000).toISOString()
+  await seite.reload()
+  await button('Glücksrad').click()
+  await seite.getByRole('timer').waitFor()
+  await warten('Nächster kostenloser Dreh jetzt verfügbar')
+  assert.equal(await drehknopf.isEnabled(), true)
   console.log('Tokenbereich, Werbesperre, freiwilliger YouTube-Link, echtes Infovideo und Bonusdreh im Browser geprüft')
   assert.deepEqual(fehler, [])
   assert.deepEqual(fremdeAnfragen, [])

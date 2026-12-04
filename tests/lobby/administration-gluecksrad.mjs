@@ -84,7 +84,7 @@ assert.ok(index >= 0)
 const erster = drehungen[index]
 assert.equal(drehungen.filter(({ gewinn }) => gewinn != null).length, 1)
 assert.ok(preise.some(({ token }) => token === erster.gewinn))
-assert.equal(Date.parse(erster.naechsterDreh) - Date.parse(erster.serverzeit), 86_400_000)
+assert.equal(Date.parse(erster.naechsterDreh) - Date.parse(erster.serverzeit), 43_200_000)
 assert.ok(drehungen.every(({ naechsterDreh }) => naechsterDreh === erster.naechsterDreh))
 
 const bestand = () => JSON.parse(sql(`select spielstand from spielstaende where id='${spieler.id}'`))
@@ -167,7 +167,7 @@ try {
   const feld = preise.findIndex(({ token }) => token === gewinn)
   assert.equal(winkel % 360, (360 - feld * 60) % 360)
   await normal.getByText(`Dein Guthaben: ${200 + gewinn} Token`, { exact: true }).waitFor()
-  assert.match(await normal.getByRole('timer').textContent(), /^23:59:\d\d$/)
+  assert.match(await normal.getByRole('timer').textContent(), /^11:59:\d\d$/)
   assert.ok(await knopf(normal, 'Kostenlos drehen').isDisabled())
   await normal.reload()
   await knopf(normal, 'Glücksrad').click()

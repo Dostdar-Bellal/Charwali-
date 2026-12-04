@@ -73,3 +73,40 @@ end $$;
 rollback;
 SQL
 echo 'PostgreSQL: Gebührenregression, Konto-ID, Metadaten, Gewinnchancen, 24-Stunden-Sperre und einmalige Gutschrift bestanden'
+
+sql < tests/lobby/infovideo.sql
+konto='00000000-0000-4000-8000-000000000003'
+sitzung="set role authenticated; set request.jwt.claim.sub = '$konto';"
+sql -c "$sitzung select public.charwali_infovideo_drehen();" >/dev/null &
+bonus_eins=$!
+sql -c "$sitzung select public.charwali_infovideo_drehen();" >/dev/null &
+bonus_zwei=$!
+sql -c "$sitzung select public.charwali_gluecksrad_drehen(gen_random_uuid());" >/dev/null &
+taeglich=$!
+wait "$bonus_eins"
+wait "$bonus_zwei"
+wait "$taeglich"
+
+sql <<'SQL'
+set request.jwt.claim.sub = '00000000-0000-4000-8000-000000000003';
+do $$
+declare
+  spieler uuid := auth.uid();
+  videopreis integer;
+  tagespreis integer;
+  bestand jsonb;
+  sperre jsonb;
+begin
+  select gewinn into strict videopreis from public.charwali_infovideo where spieler_id = spieler;
+  select token into strict tagespreis from public.charwali_gluecksrad_gewinne where spieler_id = spieler;
+  assert videopreis in (5,10,20,50,100,200);
+  assert public.charwali_infovideo_drehen()->>'gewinn' = videopreis::text;
+  select spielstand into strict bestand from public.spielstaende where id = spieler;
+  assert bestand = jsonb_build_object('token', videopreis + tagespreis, 'bestehend', true);
+  sperre := public.charwali_gluecksrad_status()->'naechsterDreh';
+  assert (public.charwali_gluecksrad_drehen(gen_random_uuid())->>'gewinn') is null;
+  assert public.charwali_gluecksrad_status()->'naechsterDreh' = sperre;
+end
+$$;
+SQL
+echo 'PostgreSQL: Videozeit, Kontoabgrenzung, Rollback, parallele Bonus-Einlösung und täglicher Dreh bestanden'

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { supabase } from './supabaseClient.js'
+import KostenloseToken from './KostenloseToken.jsx'
 import './LobbyExtras.css'
 
 const zeitraeume = [
@@ -132,11 +133,12 @@ function spieleDrehTon(audio) {
     ton.start(start)
     ton.stop(start + 0.035)
   }
+  return anfang + drehdauer / 1000
 }
 
-function spieleGewinnTon(audio) {
+function spieleGewinnTon(audio, fruehestens = 0) {
   if (audio?.state !== 'running') return
-  const anfang = audio.currentTime
+  const anfang = Math.max(audio.currentTime, fruehestens)
   for (const [index, frequenz] of [523.25, 659.25, 783.99].entries()) {
     const ton = audio.createOscillator()
     const lautstaerke = audio.createGain()
@@ -150,13 +152,14 @@ function spieleGewinnTon(audio) {
   }
 }
 
-function Gluecksrad({ schliessen, guthabenAktualisieren }) {
+function Gluecksrad({ bonus, schliessen, guthabenAktualisieren }) {
   const [status, setStatus] = useState(null)
   const [ladeversuch, setLadeversuch] = useState(0)
   const [uhr, setUhr] = useState(0)
   const [winkel, setWinkel] = useState(0)
   const [dreht, setDreht] = useState(false)
   const [tonAn, setTonAn] = useState(true)
+  const [bonusEingeloest, setBonusEingeloest] = useState(false)
   const [meldung, setMeldung] = useState('')
   const [fehler, setFehler] = useState(false)
   const anfrage = useRef(null)
@@ -202,7 +205,7 @@ function Gluecksrad({ schliessen, guthabenAktualisieren }) {
     .map((wert) => String(wert).padStart(2, '0')).join(':')
 
   async function drehen() {
-    if (dreht || wartezeit) return
+    if (dreht || (!bonus && wartezeit)) return
     setDreht(true)
     setMeldung('')
     setFehler(false)
@@ -216,8 +219,10 @@ function Gluecksrad({ schliessen, guthabenAktualisieren }) {
     }
 
     anfrage.current ??= crypto.randomUUID()
-    const { data, error } = await supabase.rpc('charwali_gluecksrad_drehen', { p_anfrage_id: anfrage.current })
-    if (!error) guthabenAktualisieren()
+    const { data, error } = bonus
+      ? await supabase.rpc('charwali_infovideo_drehen')
+      : await supabase.rpc('charwali_gluecksrad_drehen', { p_anfrage_id: anfrage.current })
+    if (!error) guthabenAktualisieren(bonus)
     if (!aktiv.current) return
     if (error) {
       setMeldung('Die Buchung konnte nicht bestätigt werden. Bitte versuche es erneut.')
@@ -226,19 +231,20 @@ function Gluecksrad({ schliessen, guthabenAktualisieren }) {
       return
     }
     anfrage.current = null
-    setStatus((vorher) => ({ ...vorher, ...data, empfangen: performance.now() }))
+    if (!bonus) setStatus((vorher) => ({ ...vorher, ...data, empfangen: performance.now() }))
     if (data.gewinn == null) {
       setMeldung('Dein kostenloser Dreh wurde bereits genutzt.')
       setDreht(false)
       return
     }
+    if (bonus) setBonusEingeloest(true)
     const feld = status.preise.findIndex(({ token }) => token === data.gewinn)
     const ziel = (360 - feld * 360 / status.preise.length) % 360
     const ohneAnimation = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     setWinkel((vorher) => vorher + 360 * 5 + (ziel - vorher % 360 + 360) % 360)
-    if (tonAn && !ohneAnimation) spieleDrehTon(audio.current)
+    const drehTonEnde = tonAn && !ohneAnimation ? spieleDrehTon(audio.current) : undefined
     animation.current = setTimeout(() => {
-      if (tonAn) spieleGewinnTon(audio.current)
+      if (tonAn) spieleGewinnTon(audio.current, drehTonEnde)
       setMeldung(`Du hast ${data.gewinn} Token gewonnen. Der Gewinn wurde gutgeschrieben.`)
       setDreht(false)
     }, ohneAnimation ? 0 : drehdauer)
@@ -250,7 +256,8 @@ function Gluecksrad({ schliessen, guthabenAktualisieren }) {
         <h3 id="rad-titel">CHARWALI-Glücksrad</h3>
         <button type="button" onClick={schliessen} disabled={dreht}>Schließen</button>
       </div>
-      <p>Ein kostenloser Dreh alle 24 Stunden. Jeder Dreh gewinnt.</p>
+      <p>{bonus ? 'Einmaliger zusätzlicher Dreh für das Informationsvideo.'
+        : 'Ein kostenloser Dreh alle 24 Stunden. Jeder Dreh gewinnt.'}</p>
       {!status && !fehler && <p role="status">Glücksrad wird geladen …</p>}
       {!status && fehler && <button type="button" onClick={() => {
         setFehler(false)
@@ -268,13 +275,13 @@ function Gluecksrad({ schliessen, guthabenAktualisieren }) {
           </div>
         </div>
         <div className="lobby-extra-aktionen">
-          <button type="button" disabled={dreht || wartezeit > 0} onClick={drehen}>
-            {dreht ? 'Das Rad dreht …' : fehler ? 'Erneut versuchen' : 'Kostenlos drehen'}
+          <button type="button" disabled={dreht || bonusEingeloest || (!bonus && wartezeit > 0)} onClick={drehen}>
+            {dreht ? 'Das Rad dreht …' : fehler ? 'Erneut versuchen' : bonus ? 'Bonusdreh starten' : 'Kostenlos drehen'}
           </button>
           <label><input type="checkbox" checked={tonAn} disabled={dreht}
             onChange={(event) => setTonAn(event.target.checked)} /> Ton</label>
         </div>
-        <p>Nächster kostenloser Dreh {wartezeit ? <span role="timer">{countdown}</span> : 'jetzt verfügbar'}</p>
+        {!bonus && <p>Nächster kostenloser Dreh {wartezeit ? <span role="timer">{countdown}</span> : 'jetzt verfügbar'}</p>}
         <h4>Gewinnwahrscheinlichkeiten</h4>
         <ul className="gluecksrad-chancen">{status.preise.map(({ token, wahrscheinlichkeit }) =>
           <li key={token}><strong>{token} Token</strong> {wahrscheinlichkeit} %</li>)}</ul>
@@ -287,6 +294,7 @@ function Gluecksrad({ schliessen, guthabenAktualisieren }) {
 export default function LobbyExtras({ benutzerId, guthabenAktualisieren, token }) {
   const [admin, setAdmin] = useState(false)
   const [offen, setOffen] = useState(null)
+  const [bonusVerbraucht, setBonusVerbraucht] = useState(false)
 
   useEffect(() => {
     let aktiv = true
@@ -296,16 +304,25 @@ export default function LobbyExtras({ benutzerId, guthabenAktualisieren, token }
     return () => { aktiv = false }
   }, [])
 
+  const rad = (offen === 'rad' || offen === 'bonus') && <Gluecksrad key={offen} bonus={offen === 'bonus'}
+    schliessen={() => setOffen(null)} guthabenAktualisieren={(bonus) => {
+      if (bonus) setBonusVerbraucht(true)
+      guthabenAktualisieren()
+    }} />
+
   return (
     <>
       <p>Dein Guthaben: {token ?? '–'} Token</p>
+      {Number(token) === 0 && token != null && <p role="status">
+        Du hast 0 Token. <a href="#kostenlose-token">Kostenlose Token verdienen</a>
+      </p>}
       <div className="lobby-extra-aktionen">
-        <button type="button" onClick={() => setOffen('rad')} aria-expanded={offen === 'rad'}>Glücksrad</button>
         {admin && <button type="button" onClick={() => setOffen('admin')}
           aria-expanded={offen === 'admin'}>Administration</button>}
       </div>
-      {offen === 'rad' && <Gluecksrad schliessen={() => setOffen(null)} guthabenAktualisieren={guthabenAktualisieren} />}
       {admin && offen === 'admin' && <Administration benutzerId={benutzerId} schliessen={() => setOffen(null)} />}
+      <KostenloseToken kostenlosOeffnen={() => setOffen('rad')} taeglichesRad={offen === 'rad' && rad}
+        bonusOeffnen={() => setOffen('bonus')} bonusRad={offen === 'bonus' && rad} bonusVerbraucht={bonusVerbraucht} />
     </>
   )
 }

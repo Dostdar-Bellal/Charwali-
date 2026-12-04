@@ -116,3 +116,26 @@
     transition: none;
   }
 }
+
+.charwali-infovideo {
+  display: block;
+  width: 100%;
+  max-width: 40rem;
+  background: #102719;
+  border-radius: 0.5rem;
+}
+
+.charwali-youtube {
+  display: inline-block;
+  padding: 0.6rem 0.9rem;
+  border-radius: 0.35rem;
+  background: #bd191d;
+  color: #fff;
+  font-weight: bold;
+  text-decoration: none;
+}
+
+.charwali-youtube:hover,
+.charwali-youtube:focus-visible {
+  background: #981418;
+}

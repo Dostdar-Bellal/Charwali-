@@ -11,6 +11,7 @@ const browser = await chromium.launch({
 const konten = new Map([
   ['admin', { id: '00000000-0000-4000-8000-000000000001', name: 'Nasir60', admin: true }],
   ['zweiter', { id: '00000000-0000-4000-8000-000000000002', name: 'Zweiter', admin: true }],
+  ['video', { id: '00000000-0000-4000-8000-000000000004', name: 'Videospieler', admin: false }],
   ['spieler', { id: '00000000-0000-4000-8000-000000000003', name: 'Dostdar', admin: false }],
 ])
 const preise = [5, 10, 20, 50, 100, 200].map((token, index) => ({
@@ -25,6 +26,9 @@ try {
   let buchung = null
   let markierung = null
   const profilSchreibzugriffe = []
+  const videoFortschritt = new Map()
+  const videoAbschnitte = []
+  let videoDrehungen = 0
   const fremdeAnfragen = []
   await kontext.route('**/*', async (route) => {
     const anfrage = route.request()
@@ -52,7 +56,25 @@ try {
         return antwort({ spieler_name: konto.name })
       case '/rest/v1/spielstaende':
         if (anfrage.method() !== 'GET') profilSchreibzugriffe.push(anfrage.method())
-        return antwort({ spielstand: { token: buchung ? 220 : 200 } })
+        return antwort({ spielstand: { token: konto.name === 'Videospieler'
+          ? (videoFortschritt.get(konto.id)?.gewinn ?? 0) : buchung ? 220 : 200 } })
+      case '/rest/v1/rpc/charwali_infovideo_status':
+        return antwort(videoFortschritt.get(konto.id) ?? { abschnitt: 0, gewinn: null })
+      case '/rest/v1/rpc/charwali_infovideo_fortschritt': {
+        const { p_abschnitt: abschnitt } = anfrage.postDataJSON()
+        const vorher = videoFortschritt.get(konto.id) ?? { abschnitt: 0, gewinn: null }
+        const fortschritt = abschnitt === vorher.abschnitt + 1 ? abschnitt : vorher.abschnitt
+        videoFortschritt.set(konto.id, { ...vorher, abschnitt: fortschritt })
+        videoAbschnitte.push(abschnitt)
+        return antwort(fortschritt)
+      }
+      case '/rest/v1/rpc/charwali_infovideo_drehen': {
+        const vorher = videoFortschritt.get(konto.id)
+        assert.equal(vorher?.abschnitt, 4)
+        videoDrehungen++
+        videoFortschritt.set(konto.id, { ...vorher, gewinn: 10 })
+        return antwort({ gewinn: 10 })
+      }
       case '/rest/v1/rpc/charwali_ist_administrator':
         return antwort(konto.admin)
       case '/rest/v1/rpc/charwali_administration':
@@ -219,6 +241,54 @@ try {
   const nachAbmeldung = await audio()
   assert.equal(nachAbmeldung.geschlossen, vorAbmeldung.geschlossen + 1)
   assert.equal(nachAbmeldung.toene.length, vorAbmeldung.toene.length)
+  const titel = seite.getByRole('heading', { name: 'Kostenlose Token verdienen' })
+  await anmelden('video')
+  await warten('Dein Guthaben: 0 Token')
+  await titel.waitFor()
+  assert.equal(await seite.getByRole('link', { name: 'Kostenlose Token verdienen', exact: true })
+    .getAttribute('href'), '#kostenlose-token')
+  assert.equal(await button('Werbevideo ansehen · 10 Token').isDisabled(), true)
+  assert.equal(await button('Werbevideo und Glücksrad').isDisabled(), true)
+  const youtube = seite.getByRole('link', { name: 'Unseren YouTube-Kanal abonnieren' })
+  assert.equal(await youtube.getAttribute('href'), 'https://www.youtube.com/@Bellaljan99')
+  await warten('Das Abonnement ist freiwillig.')
+
+  const video = seite.getByLabel('CHARWALI-Informationsvideo', { exact: true })
+  await seite.waitForFunction(() => document.querySelector('video').readyState >= 1)
+  assert.equal(await video.evaluate((medium) => medium.duration), 16)
+  await video.evaluate(async (medium) => {
+    medium.currentTime = 15.5
+    await medium.play()
+  })
+  await seite.waitForFunction(() => document.querySelector('video').ended)
+  assert.equal(await button('Zusätzlichen Dreh einlösen').count(), 0)
+  assert.ok(videoAbschnitte.every((abschnitt) => abschnitt === 0))
+
+  await video.evaluate(async (medium) => {
+    medium.currentTime = 0
+    await medium.play()
+  })
+  await button('Zusätzlichen Dreh einlösen').waitFor({ timeout: 25000 })
+  assert.deepEqual(videoAbschnitte.filter(Boolean), [1, 2, 3, 4])
+  assert.equal(videoDrehungen, 0)
+  await seite.reload()
+  await button('Zusätzlichen Dreh einlösen').click()
+  // Der Bonus bleibt beim laufenden Tages-Countdown verfügbar.
+  await button('Bonusdreh starten').click()
+  await warten('Du hast 10 Token gewonnen. Der Gewinn wurde gutgeschrieben.')
+  await warten('Dein Guthaben: 10 Token')
+  assert.equal(videoDrehungen, 1)
+  assert.equal(await seite.getByRole('link', { name: 'Kostenlose Token verdienen', exact: true }).count(), 0)
+  await titel.waitFor()
+  assert.equal(await button('Werbevideo und Glücksrad').isDisabled(), true)
+  await seite.reload()
+  await warten('Die Video-Belohnung wurde bereits eingelöst.')
+  assert.equal(await button('Zusätzlichen Dreh einlösen').count(), 0)
+  assert.equal(videoDrehungen, 1)
+  await button('Glücksrad').click()
+  await seite.getByRole('timer').waitFor()
+  assert.equal(await drehknopf.isDisabled(), true)
+  console.log('Tokenbereich, Werbesperre, freiwilliger YouTube-Link, echtes Infovideo und Bonusdreh im Browser geprüft')
   assert.deepEqual(fehler, [])
   assert.deepEqual(fremdeAnfragen, [])
   console.log('Drehdauer, Tick-Tack, Abbremsen, Gewinnton, Stummschaltung, reduzierte Bewegung und Fehlerfälle geprüft')

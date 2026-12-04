@@ -1031,7 +1031,7 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
 )}
       {!gewählterTisch ? (
   <>
-    {benutzerId && <LobbyExtras key={benutzerId} token={token}
+    {benutzerId && <LobbyExtras key={benutzerId} benutzerId={benutzerId} token={token}
       guthabenAktualisieren={() => setGuthabenVersion((version) => version + 1)} />}
     <h3>Wähle deinen Spieltisch</h3>
 

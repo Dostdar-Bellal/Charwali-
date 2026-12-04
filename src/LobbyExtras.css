@@ -65,7 +65,7 @@
   border: 6px solid #e8ca70;
   border-radius: 50%;
   box-shadow: 0 0 0 3px #8e7036, 0 6px 24px #0008;
-  transition: transform 2.4s cubic-bezier(.14, .65, .1, 1);
+  transition: transform var(--drehdauer) cubic-bezier(.14, .65, .1, 1);
 }
 
 .gluecksrad-feld {

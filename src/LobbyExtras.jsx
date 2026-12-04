@@ -11,7 +11,31 @@ const datum = new Intl.DateTimeFormat('de-DE', {
   timeZone: 'Europe/Berlin', dateStyle: 'short', timeStyle: 'short',
 })
 
-function Administration({ schliessen }) {
+function Administration({ benutzerId, schliessen }) {
+  const namensschluessel = 'charwali.admin-anzeigename.' + benutzerId
+  const [anzeigename, setAnzeigename] = useState(() => {
+    try {
+      return localStorage.getItem(namensschluessel) ?? ''
+    } catch {
+      return ''
+    }
+  })
+  const [entwurf, setEntwurf] = useState(anzeigename)
+  const [speicherfehler, setSpeicherfehler] = useState(false)
+
+  function anzeigenameSpeichern(event) {
+    event.preventDefault()
+    const name = entwurf.trim()
+    try {
+      localStorage.setItem(namensschluessel, name)
+      setAnzeigename(name)
+      setEntwurf(name)
+      setSpeicherfehler(false)
+    } catch {
+      setSpeicherfehler(true)
+    }
+  }
+
   const [seite, setSeite] = useState(0)
   const [ansicht, setAnsicht] = useState(null)
 
@@ -35,6 +59,16 @@ function Administration({ schliessen }) {
       {error && <p role="alert">Die Gebührenübersicht konnte nicht geladen werden.</p>}
       {!data && !error && <p role="status">Gebührenübersicht wird geladen …</p>}
       {data && <>
+        {anzeigename && <p>Administrator: {anzeigename}</p>}
+        <form className="lobby-extra-aktionen" onSubmit={anzeigenameSpeichern}>
+          <label>Administrator-Anzeigename
+            <input value={entwurf} maxLength={60} placeholder="Dostdar"
+              onChange={(event) => setEntwurf(event.target.value)} />
+          </label>
+          <button type="submit">Anzeigename speichern</button>
+        </form>
+        <p>Der Anzeigename wird für dieses Konto in diesem Browser gespeichert.</p>
+        {speicherfehler && <p role="alert">Der Anzeigename konnte nicht gespeichert werden.</p>}
         <h4>Einnahmen aus der Spielgebühr von 5 %</h4>
         <p>Alle Beträge in Token. Berichtszeitzone Europa/Berlin.</p>
         <div className="lobby-extra-tabelle" tabIndex={0} role="region" aria-label="Einnahmen je Tisch">
@@ -76,6 +110,29 @@ function Administration({ schliessen }) {
 }
 
 const radFarben = ['#d4aa4f', '#215d41', '#9d3543', '#e8ca70', '#194631', '#78303e']
+
+const drehdauer = 2400
+
+function spieleDrehTon(audio) {
+  if (audio?.state !== 'running') return
+  const anfang = audio.currentTime
+  const anzahl = 20
+  for (let index = 0; index < anzahl; index++) {
+    const fortschritt = index / (anzahl - 1)
+    const start = anfang + (drehdauer / 1000 - 0.06)
+      * (0.4 * fortschritt + 0.6 * fortschritt ** 3)
+    const ton = audio.createOscillator()
+    const lautstaerke = audio.createGain()
+    ton.type = 'triangle'
+    ton.frequency.value = index % 2 === 0 ? 1050 : 680
+    lautstaerke.gain.setValueAtTime(0.001, start)
+    lautstaerke.gain.exponentialRampToValueAtTime(0.13, start + 0.003)
+    lautstaerke.gain.exponentialRampToValueAtTime(0.001, start + 0.035)
+    ton.connect(lautstaerke).connect(audio.destination)
+    ton.start(start)
+    ton.stop(start + 0.035)
+  }
+}
 
 function spieleGewinnTon(audio) {
   if (audio?.state !== 'running') return
@@ -179,11 +236,12 @@ function Gluecksrad({ schliessen, guthabenAktualisieren }) {
     const ziel = (360 - feld * 360 / status.preise.length) % 360
     const ohneAnimation = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     setWinkel((vorher) => vorher + 360 * 5 + (ziel - vorher % 360 + 360) % 360)
+    if (tonAn && !ohneAnimation) spieleDrehTon(audio.current)
     animation.current = setTimeout(() => {
       if (tonAn) spieleGewinnTon(audio.current)
       setMeldung(`Du hast ${data.gewinn} Token gewonnen. Der Gewinn wurde gutgeschrieben.`)
       setDreht(false)
-    }, ohneAnimation ? 0 : 2400)
+    }, ohneAnimation ? 0 : drehdauer)
   }
 
   return (
@@ -201,7 +259,7 @@ function Gluecksrad({ schliessen, guthabenAktualisieren }) {
       }}>Erneut laden</button>}
       {status && <>
         <div className="gluecksrad-rahmen" aria-hidden="true">
-          <div className="gluecksrad" style={{ transform: `rotate(${winkel}deg)` }}>
+          <div className="gluecksrad" style={{ transform: `rotate(${winkel}deg)`, '--drehdauer': drehdauer + 'ms' }}>
             {status.preise.map(({ token }, index) => <span className="gluecksrad-feld" key={token}
               style={{ '--feldwinkel': `${index * 360 / status.preise.length}deg`, '--feldfarbe': radFarben[index] }}>
               <span>{token}</span>
@@ -226,7 +284,7 @@ function Gluecksrad({ schliessen, guthabenAktualisieren }) {
   )
 }
 
-export default function LobbyExtras({ guthabenAktualisieren, token }) {
+export default function LobbyExtras({ benutzerId, guthabenAktualisieren, token }) {
   const [admin, setAdmin] = useState(false)
   const [offen, setOffen] = useState(null)
 
@@ -247,7 +305,7 @@ export default function LobbyExtras({ guthabenAktualisieren, token }) {
           aria-expanded={offen === 'admin'}>Administration</button>}
       </div>
       {offen === 'rad' && <Gluecksrad schliessen={() => setOffen(null)} guthabenAktualisieren={guthabenAktualisieren} />}
-      {admin && offen === 'admin' && <Administration schliessen={() => setOffen(null)} />}
+      {admin && offen === 'admin' && <Administration benutzerId={benutzerId} schliessen={() => setOffen(null)} />}
     </>
   )
 }

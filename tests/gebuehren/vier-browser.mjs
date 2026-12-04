@@ -205,7 +205,11 @@ try {
         await page.getByText(zeile, { exact: true }).waitFor({ state: 'hidden' })
         assert.equal(await page.locator('.spieler .vorderseite, .gewinner-pack, .spieler-titel-aktiv').count(), 0)
       } else {
-        assert.equal(await page.locator('.spieler .karten').count(), 0)
+        const packs = page.locator('.spieler .karten')
+        assert.equal(await packs.count(), 4)
+        assert.equal(await page.locator('.gewinner-pack').count(), 1)
+        await packs.first().waitFor({ state: 'hidden' })
+        assert.equal(await packs.count(), 0)
       }
     }))
   }

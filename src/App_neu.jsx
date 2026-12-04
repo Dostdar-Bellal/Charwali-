@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import './App.css'
 import kartentonUrl from './assets/spielkarte.mp3'
+import LobbyExtras from './LobbyExtras.jsx'
 import { supabase } from './supabaseClient.js'
 import { istVierling, sortiereHand, vergleichePacks, werte } from './spielregeln.js'
 
@@ -426,6 +427,7 @@ function spielerFotoAendern(index, event) {
   reader.readAsDataURL(datei)
 }
 const [authLaden, setAuthLaden] = useState(false)
+const [guthabenVersion, setGuthabenVersion] = useState(0)
   useEffect(() => {
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
       setBenutzer(session?.user ?? null)
@@ -465,7 +467,7 @@ const [authLaden, setAuthLaden] = useState(false)
       aktiv = false
       clearInterval(intervall)
     }
-  }, [benutzerId, tischId, handId, topf, spielAbgeschlossen])
+  }, [benutzerId, tischId, handId, topf, spielAbgeschlossen, guthabenVersion])
 
   const token = guthaben?.benutzerId === benutzerId ? guthaben?.token : null
   const zuWenigToken = token != null && Number(token) < gewählterTisch?.einsatz
@@ -1029,6 +1031,8 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
 )}
       {!gewählterTisch ? (
   <>
+    {benutzerId && <LobbyExtras key={benutzerId} token={token}
+      guthabenAktualisieren={() => setGuthabenVersion((version) => version + 1)} />}
     <h3>Wähle deinen Spieltisch</h3>
 
     {tischEinsaetze.map((standardEinsatz, index) => {

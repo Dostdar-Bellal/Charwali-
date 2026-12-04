@@ -1,0 +1,118 @@
+.lobby-extra {
+  margin: 18px auto;
+  padding: clamp(12px, 3vw, 24px);
+  border: 1px solid #9a7e3c;
+  border-radius: 16px;
+  background: #102719;
+}
+
+.lobby-extra-kopf,
+.lobby-extra-aktionen {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+
+.lobby-extra-kopf {
+  justify-content: space-between;
+}
+
+.lobby-extra-kopf h3,
+.lobby-extra h4 {
+  color: #e8ca70;
+}
+
+.lobby-extra-tabelle {
+  overflow-x: auto;
+  text-align: left;
+}
+
+.lobby-extra table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.lobby-extra th,
+.lobby-extra td {
+  padding: 8px;
+  border-bottom: 1px solid #42624c;
+}
+
+.gluecksrad-rahmen {
+  position: relative;
+  width: min(100%, 300px);
+  margin: 26px auto 16px;
+}
+
+.gluecksrad-rahmen::after {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  top: -12px;
+  left: 50%;
+  transform: translateX(-50%);
+  border: 13px solid transparent;
+  border-top: 26px solid #fff0ba;
+  filter: drop-shadow(0 2px 2px #102719);
+}
+
+.gluecksrad {
+  position: relative;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border: 6px solid #e8ca70;
+  border-radius: 50%;
+  box-shadow: 0 0 0 3px #8e7036, 0 6px 24px #0008;
+  transition: transform 2.4s cubic-bezier(.14, .65, .1, 1);
+}
+
+.gluecksrad-feld {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  justify-items: center;
+  align-items: start;
+  padding-top: 9%;
+  color: white;
+  font-size: clamp(15px, 4vw, 22px);
+  font-weight: bold;
+  text-shadow: 0 1px 3px black, 0 0 4px black;
+  background: var(--feldfarbe);
+  transform: rotate(var(--feldwinkel));
+  clip-path: polygon(50% 50%, 21.13% 0, 78.87% 0);
+}
+
+.gluecksrad-nabe {
+  position: absolute;
+  inset: 40%;
+  display: grid;
+  place-items: center;
+  border: 3px solid #e8ca70;
+  border-radius: 50%;
+  background: #102719;
+  color: #e8ca70;
+  font-size: 24px;
+}
+
+.gluecksrad-chancen {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  list-style: none;
+  padding: 0;
+}
+
+.gluecksrad-chancen li {
+  border: 1px solid #42624c;
+  border-radius: 8px;
+  padding: 6px 10px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gluecksrad {
+    transition: none;
+  }
+}

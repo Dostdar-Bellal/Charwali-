@@ -1284,3 +1284,44 @@ css
 .gewinnabrechnung li + li {
   margin-top: 0.25rem;
 }
+
+.charwali .gold-ueberschrift {
+  color: #f5d477;
+}
+
+.lobby-tischzeile {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 5.5rem;
+  align-items: center;
+  gap: 0.6rem;
+  max-width: 32rem;
+  margin: 0.65rem auto;
+}
+
+.tischbelegung {
+  --belegungsfarbe: #d3ddd7;
+  padding: 0.35rem 0.2rem;
+  border: 1px solid var(--belegungsfarbe);
+  border-radius: 999px;
+  background: #10251c;
+  color: var(--belegungsfarbe);
+  font-size: 0.875rem;
+  font-weight: 700;
+  text-align: center;
+}
+
+.tischbelegung.gruen {
+  --belegungsfarbe: #79ffa2;
+}
+
+.tischbelegung.gelb {
+  --belegungsfarbe: #ffe478;
+}
+
+.tischbelegung.rot {
+  --belegungsfarbe: #ff9393;
+}
+
+.tischbelegung:is(.gruen, .gelb, .rot) {
+  box-shadow: 0 0 0.45rem var(--belegungsfarbe);
+}

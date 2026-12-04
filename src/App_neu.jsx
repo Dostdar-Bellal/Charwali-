@@ -15,6 +15,22 @@ const pollIntervall = 2500
 const anzeigedauerLetzteRunde = 5000
 const kartenIntervall = 100
 const deckGroesse = 52
+const sortierdauer = 90000
+let lobbyKanalNummer = 0
+const belegungsText = ['Frei', '1/4', '2/4', '3/4', 'Besetzt']
+const belegungsFarbe = ['gruen', 'gruen', 'gelb', 'gelb', 'rot']
+
+function gespeicherterTisch(benutzerId, speichern) {
+  const schluessel = `charwali-tisch:${benutzerId}`
+  try {
+    if (speichern === null) sessionStorage.removeItem(schluessel)
+    else if (speichern) sessionStorage.setItem(schluessel, speichern)
+    else return sessionStorage.getItem(schluessel)
+  } catch {
+    // Ohne Sitzungsspeicher bleibt der manuelle Wiedereinstieg möglich.
+  }
+  return null
+}
 function Spielkarte({
   karte,
   verdeckt = false,
@@ -92,7 +108,7 @@ export default function App() {
   const [sortierteHand, setSortierteHand] = useState([])
   const [packs, setPacks] = useState(leerePacks)
   const [ablegeKarte, setAblegeKarte] = useState(null)
-  const [sortierZeit, setSortierZeit] = useState(90)
+  const [sortierZeit, setSortierZeit] = useState(null)
   const [gezogeneKarteId, setGezogeneKarteId] = useState(null)
   const [meldung, setMeldung] = useState('')
   const [gewählterTisch, setGewählterTisch] = useState(null)
@@ -113,6 +129,7 @@ export default function App() {
   const [benutzer, setBenutzer] = useState(null)
   const [profilName, setProfilName] = useState('')
   const [tische, setTische] = useState(null)
+  const [belegung, setBelegung] = useState(null)
   const [guthaben, setGuthaben] = useState(null)
   const benutzerId = benutzer?.id
   const tischGewählt = tischId !== null
@@ -121,13 +138,65 @@ export default function App() {
     if (!benutzerId || gewählterTisch) return
 
     let aktiv = true
-    supabase.from('charwali_tische').select('id, tisch_nummer, einsatz, wartung')
-      .then(({ data, error }) => {
-        if (!aktiv) return
-        setTische(error ? null : data)
-        if (error) setMeldung('Tische konnten nicht geladen werden: ' + error.message)
+    const vorherigerTisch = gespeicherterTisch(benutzerId)
+    let wiederherstellungGeprueft = !vorherigerTisch
+    let laedt = false
+    let erneut = false
+    const laden = async () => {
+      if (!aktiv) return
+      if (laedt) {
+        erneut = true
+        return
+      }
+      laedt = true
+      try {
+        do {
+          erneut = false
+          const [tabellen, plaetze] = await Promise.all([
+            supabase.from('charwali_tische').select('id, tisch_nummer, einsatz, wartung'),
+            supabase.from('charwali_sitzplaetze').select('tisch_id, spieler_id')
+              .not('spieler_id', 'is', null),
+          ])
+          if (!aktiv) return
+          if (!tabellen.error) setTische(tabellen.data)
+          if (tabellen.error) setMeldung('Tische konnten nicht geladen werden: ' + tabellen.error.message)
+          if (!plaetze.error) {
+            const anzahl = new Map()
+            for (const { tisch_id } of plaetze.data) {
+              anzahl.set(tisch_id, (anzahl.get(tisch_id) ?? 0) + 1)
+            }
+            setBelegung(anzahl)
+          }
+          if (!wiederherstellungGeprueft && !tabellen.error && !plaetze.error) {
+            wiederherstellungGeprueft = true
+            const tisch = tabellen.data.find(({ id }) => id === vorherigerTisch)
+            const hatSitz = plaetze.data.some(({ tisch_id, spieler_id }) =>
+              tisch_id === vorherigerTisch && spieler_id === benutzerId)
+            if (tisch && !tisch.wartung && hatSitz) {
+              setGewählterTisch({ id: tisch.id, nummer: tisch.tisch_nummer, einsatz: tisch.einsatz })
+              setTischId(tisch.id)
+              return
+            }
+            gespeicherterTisch(benutzerId, null)
+          }
+        } while (aktiv && erneut)
+      } finally {
+        laedt = false
+      }
+    }
+
+    const kanal = supabase.channel(`charwali-lobby-${++lobbyKanalNummer}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'charwali_sitzplaetze' }, laden)
+      .subscribe((verbindung) => {
+        if (verbindung === 'SUBSCRIBED') laden()
       })
-    return () => { aktiv = false }
+    laden()
+    const intervall = setInterval(laden, pollIntervall)
+    return () => {
+      aktiv = false
+      clearInterval(intervall)
+      supabase.removeChannel(kanal)
+    }
   }, [benutzerId, gewählterTisch])
 
   const sitze = [...onlineSitzplaetze].sort((a, b) => a.platz_nummer - b.platz_nummer)
@@ -148,6 +217,10 @@ export default function App() {
   const eigenePacksFertig = fertigIds.includes(benutzerId)
   const serverPhase = onlineSpiel?.phase === 'warten' ? 'bereit' : onlineSpiel?.phase ?? 'bereit'
   const verteilStart = Date.parse(status.verteilStart)
+  const sortierEnde = Date.parse(onlineSpiel?.sortier_ende ?? onlineSpiel?.sortier_start)
+  const sortierFrist = onlineSpiel?.sortier_ende ? sortierEnde
+    : Number.isFinite(sortierEnde) ? sortierEnde + sortierdauer
+      : verteilStart + deckGroesse * kartenIntervall + sortierdauer
   const verteilAktiv = serverPhase === 'verteilen' && Number.isFinite(verteilStart) && !eigenePacksFertig
   const verteilStatus = verteilung?.handId === handId ? verteilung?.status : null
   const verteilt = !verteilAktiv || verteilStatus === 'fertig'
@@ -365,7 +438,6 @@ export default function App() {
       setAblegeKarte(null)
       setGezogeneKarteId(null)
       setSortierteHand(sortiereHand(data.karten))
-      setSortierZeit(90)
       setGeladeneHand(handId)
       setMeldung('Sortiere deine Karten von stark nach schwach.')
     }
@@ -378,18 +450,17 @@ export default function App() {
   }, [benutzerId, tischId, serverPhase, handId, eigenePacksFertig, verteilt])
 
   useEffect(() => {
-    if (phase !== 'packs') return
-    const ende = Date.now() + 90000
-    const timer = setInterval(() => {
-      const rest = Math.max(0, Math.ceil((ende - Date.now()) / 1000))
+    if (phase !== 'packs' || !Number.isFinite(sortierFrist)) return
+
+    const aktualisiereUhr = () => {
+      const rest = Math.max(0, Math.ceil((sortierFrist - Date.now()) / 1000))
       setSortierZeit(rest)
-      if (rest === 0) {
-        clearInterval(timer)
-        setMeldung('Die Sortierzeit ist abgelaufen.')
-      }
-    }, 1000)
+      if (rest === 0) clearInterval(timer)
+    }
+    const timer = setInterval(aktualisiereUhr, 1000)
+    aktualisiereUhr()
     return () => clearInterval(timer)
-  }, [phase, handId])
+  }, [phase, handId, sortierFrist])
 
 const [authMeldung, setAuthMeldung] = useState('')
 const [spielerFotos, setSpielerFotos] = useState(() => {
@@ -534,11 +605,13 @@ const anmelden = async () => {
     }
     setGuthaben(null)
     setTische(null)
+    setBelegung(null)
     setProfilName('')
     tischZuruecksetzen()
   }
 
   function tischZuruecksetzen() {
+    if (benutzerId) gespeicherterTisch(benutzerId, null)
     setTischId(null)
     setGewählterTisch(null)
     setOnlineSpiel(null)
@@ -546,7 +619,7 @@ const anmelden = async () => {
     setGeladeneHand(null)
     setVerteilung(null)
     setFreigegebeneRunde(null)
-    setSortierZeit(90)
+    setSortierZeit(null)
     setMeldung('')
     setSortierteHand([])
     setPacks(leerePacks())
@@ -659,6 +732,7 @@ const anmelden = async () => {
         return
       }
 
+      gespeicherterTisch(benutzerId, platz.tisch_id)
       setTischId(platz.tisch_id)
       spieleCharwaliTon('eroeffnung')
       setMeldung(`Du sitzt an Tisch ${gewählterTisch.nummer}, Platz ${platz.platz_nummer}.`)
@@ -976,7 +1050,7 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
     )}
 
     <section className="spielehalle">
-      <h2>CHARWALI SPIELEHALLE</h2>
+      <h2 className="gold-ueberschrift">CHARWALI SPIELEHALLE</h2>
       {authMeldung && <p role="status">{authMeldung}</p>}
       {meldung && <p role="status">{meldung}</p>}
 
@@ -1039,20 +1113,27 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
       const nummer = index + 1
       const tisch = tische?.find((eintrag) => eintrag.tisch_nummer === nummer)
       const wartung = tisch?.wartung ?? nummer <= 2
+      const anzahl = tisch && belegung ? belegung.get(tisch.id) ?? 0 : null
       return (
-        <button
-          key={nummer}
-          type="button"
-          disabled={!benutzerId || !tisch || wartung}
-          onClick={() => {
-            if (!tisch || wartung) return
-            setGewählterTisch({ id: tisch.id, nummer, einsatz: tisch.einsatz })
-            setMeldung(`Tisch ${nummer} ausgewählt. Einsatz: ${tisch.einsatz} Token.`)
-          }}
-        >
-          Tisch {nummer} – {tisch?.einsatz ?? standardEinsatz} Token
-          {wartung && <><br />{wartungsmeldung}</>}
-        </button>
+        <div className="lobby-tischzeile" key={nummer}>
+          <button
+            type="button"
+            disabled={!benutzerId || !tisch || wartung}
+            aria-describedby={`tischbelegung-${nummer}`}
+            onClick={() => {
+              if (!tisch || wartung) return
+              setGewählterTisch({ id: tisch.id, nummer, einsatz: tisch.einsatz })
+              setMeldung(`Tisch ${nummer} ausgewählt. Einsatz: ${tisch.einsatz} Token.`)
+            }}
+          >
+            Tisch {nummer} – {tisch?.einsatz ?? standardEinsatz} Token
+            {wartung && <><br />{wartungsmeldung}</>}
+          </button>
+          <span id={`tischbelegung-${nummer}`}
+            className={`tischbelegung ${belegungsFarbe[anzahl] ?? ''}`}>
+            {belegungsText[anzahl] ?? '–'}
+          </span>
+        </div>
       )
     })}
   </>
@@ -1229,7 +1310,7 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
   phase === 'neuerGeber' ||
   (phase === 'bereit' && handId && gleichstandSpieler.length > 0)) && (
         <section className="ziehbereich">
-          {ziehungen.length > 0 && <h2>Gezogene Karten</h2>}
+          {ziehungen.length > 0 && <h2 className="gold-ueberschrift">Gezogene Karten</h2>}
           {ziehungen.length > 0 && (
             <p className="erklaerung">Die höchste Karte bestimmt den Kartengeber.</p>
           )}
@@ -1288,7 +1369,7 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
             {phase === 'packs' && 'Sortiere deine Karten'}
             {phase === 'vierling' && 'Vierling gewinnt den Topf'}
           </p>
-{phase === 'packs' && (
+{phase === 'packs' && Number.isFinite(sortierFrist) && sortierZeit !== null && (
   <div
     className={`sortier-countdown ${
       sortierZeit <= 10
@@ -1301,6 +1382,7 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
     ⏱️ Sortierzeit:
     <strong>{sortierZeit}</strong>
     Sekunden
+    {sortierZeit === 0 && <span>Du kannst weitersortieren.</span>}
   </div>
 )}          <div className="kartenfarben">♠ ♥ ♦ ♣</div>
         </div>

@@ -3,6 +3,8 @@ import { chromium } from 'playwright-core'
 
 const app = new URL(process.env.CHARWALI_TEST_APP ?? 'http://127.0.0.1:4173')
 const api = 'http://127.0.0.1:54321'
+const youtubeKanal = 'https://www.youtube.com/@Bellaljan99'
+const youtubeVideo = 'https://youtu.be/f_xEGn9PFEQ'
 assert.equal(app.hostname, '127.0.0.1')
 
 const browser = await chromium.launch({
@@ -34,6 +36,9 @@ try {
     const anfrage = route.request()
     const url = new URL(anfrage.url())
     if (url.origin === app.origin) return route.continue()
+    if (url.href === youtubeKanal || url.href === youtubeVideo) {
+      return route.fulfill({ contentType: 'text/plain', body: 'Lokales Linkziel' })
+    }
     if (url.origin !== api) {
       fremdeAnfragen.push(url.origin)
       return route.abort()
@@ -249,9 +254,19 @@ try {
     .getAttribute('href'), '#kostenlose-token')
   assert.equal(await button('Werbevideo ansehen · 10 Token').isDisabled(), true)
   assert.equal(await button('Werbevideo und Glücksrad').isDisabled(), true)
-  const youtube = seite.getByRole('link', { name: 'Unseren YouTube-Kanal abonnieren' })
-  assert.equal(await youtube.getAttribute('href'), 'https://www.youtube.com/@Bellaljan99')
-  await warten('Das Abonnement ist freiwillig.')
+  async function youtubeOeffnen(name, ziel) {
+    const link = seite.getByRole('link', { name, exact: true })
+    assert.equal(await link.getAttribute('href'), ziel)
+    const [tab] = await Promise.all([kontext.waitForEvent('page'), link.click()])
+    await tab.waitForURL(ziel)
+    await tab.close()
+  }
+  await youtubeOeffnen('Kanal abonnieren', youtubeKanal)
+  await youtubeOeffnen('Video ansehen', youtubeVideo)
+  await warten('Beide Angebote sind freiwillig und unabhängig von Tokenbelohnungen.')
+  await warten('Dein Guthaben: 0 Token')
+  assert.deepEqual(videoAbschnitte, [])
+  assert.equal(videoDrehungen, 0)
 
   const video = seite.getByLabel('CHARWALI-Informationsvideo', { exact: true })
   await seite.waitForFunction(() => document.querySelector('video').readyState >= 1)

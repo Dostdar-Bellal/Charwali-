@@ -94,9 +94,6 @@ function Informationsvideo({ bonusVerbraucht, bonusOffen, bonusOeffnen }) {
           <li>Nach diesem Video wartet einmalig ein zusätzlicher Glücksraddreh auf dich.</li>
         </ol>
       </details>
-      <p><a className="charwali-youtube" href="https://www.youtube.com/@Bellaljan99"
-        target="_blank" rel="noopener noreferrer">Unseren YouTube-Kanal abonnieren</a></p>
-      <p>Das Abonnement ist freiwillig.</p>
       {fehler && <div role="alert">
         Die Video-Belohnung konnte gerade nicht geprüft werden.
         <button type="button" onClick={() => {
@@ -129,6 +126,14 @@ export default function KostenloseToken({ kostenlosOeffnen, taeglichesRad, bonus
       </div>
       <Informationsvideo bonusOeffnen={bonusOeffnen} bonusOffen={Boolean(bonusRad)} bonusVerbraucht={bonusVerbraucht} />
       {bonusRad}
+      <h4>YouTube</h4>
+      <div className="lobby-extra-aktionen">
+        <a className="charwali-youtube" href="https://youtu.be/f_xEGn9PFEQ"
+          target="_blank" rel="noopener noreferrer">Video ansehen</a>
+        <a className="charwali-youtube" href="https://www.youtube.com/@Bellaljan99"
+          target="_blank" rel="noopener noreferrer">Kanal abonnieren</a>
+      </div>
+      <p>Beide Angebote sind freiwillig und unabhängig von Tokenbelohnungen.</p>
     </section>
   )
 }

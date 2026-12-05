@@ -72,6 +72,7 @@ declare
   t5 uuid := (select id from public.charwali_tische where tisch_nummer=5);
   zustand jsonb;
   antwort jsonb;
+  erster_beleg jsonb;
   frist timestamptz;
   besitzer uuid;
   reihe integer;
@@ -112,8 +113,11 @@ begin
     assert false,'Nicht ausreichend Guthaben';
   exception when raise_exception then assert sqlerrm like '%Guthaben%'; end;
   perform pg_temp.als_konto(22);
-  perform public.charwali_ersatz_melden(t2);
-  perform public.charwali_ersatz_melden(t2);
+  erster_beleg := public.charwali_ersatz_melden(t2);
+  assert erster_beleg->>'erfolg'='true';
+  assert (erster_beleg->>'meldung_nr')::bigint = (select q.meldung_nr
+    from public.charwali_ersatzwarteliste q where q.hand_id=pg_temp.konto(102) and q.spieler_id=pg_temp.konto(22));
+  assert public.charwali_ersatz_melden(t2)=erster_beleg;
   perform pg_temp.als_konto(23);
   perform public.charwali_ersatz_melden(t2);
   perform pg_temp.als_konto(24);
@@ -121,6 +125,18 @@ begin
   update public.charwali_spiele set spielstatus=spielstatus||jsonb_build_object('rueckmeldungen',jsonb_build_object(
     pg_temp.konto(5),clock_timestamp()-interval '2 seconds',pg_temp.konto(6),clock_timestamp()-interval '1 second'))
     where tisch_id=t2;
+  -- A deadline on its own must not release a seat while the pot is open.
+  update public.charwali_spiele set spielstatus=jsonb_set(spielstatus,'{topf}','10') where tisch_id=t2;
+  perform public.charwali_fristen_abarbeiten();
+  assert (select spieler_id=pg_temp.konto(5) from public.charwali_sitzplaetze where tisch_id=t2 and platz_nummer=1);
+  perform pg_temp.als_konto(22);
+  assert public.charwali_ersatz_melden(t2)=erster_beleg;
+  perform pg_temp.als_konto(26);
+  begin
+    perform public.charwali_ersatz_melden(t2);
+    assert false,'Neue Ersatzmeldung nach Fristablauf angenommen';
+  exception when raise_exception then assert sqlerrm like '%Vormerkfrist%'; end;
+  update public.charwali_spiele set spielstatus=jsonb_set(spielstatus,'{topf}','0') where tisch_id=t2;
   perform set_config('request.jwt.claim.sub','',true);
   perform public.charwali_fristen_abarbeiten();
   perform public.charwali_fristen_abarbeiten();

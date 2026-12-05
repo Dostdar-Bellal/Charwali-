@@ -62,12 +62,12 @@ async function spieler(nummer, geraet, name = `Fristentest ${nummer} ${suffix}`)
     }
   })
   const page = await context.newPage()
-  const anmelden = async (url = app.href) => {
-    await page.goto(url)
-    await page.getByPlaceholder('E-Mail').fill(email)
-    await page.getByPlaceholder('Passwort').fill(password)
-    await klick(page, 'Anmelden')
-    await page.waitForFunction(() => Object.keys(sessionStorage).some((key) =>
+  const anmelden = async (url = app.href, seite = page) => {
+    await seite.goto(url)
+    await seite.getByPlaceholder('E-Mail').fill(email)
+    await seite.getByPlaceholder('Passwort').fill(password)
+    await klick(seite, 'Anmelden')
+    await seite.waitForFunction(() => Object.keys(sessionStorage).some((key) =>
       key.endsWith('-auth-token') && JSON.parse(sessionStorage.getItem(key))?.access_token))
   }
   async function rpc(funktion, parameter) {
@@ -209,11 +209,86 @@ try {
   assert.equal(sql(`select status from charwali_ersatzwarteliste where hand_id='${handId}' and spieler_id='${ersatz.id}'`), 'beendet')
   console.log('Vier Browser: Farben, Töne, vierte Verwarnung, Reload, Rückmeldung und Einladungssperre bestanden')
 
+  const fotoEingabe = ersatz.page.locator('.lobby-profilfoto input')
+  const png = await ersatz.page.evaluate(() => {
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 32
+    const zeichnung = canvas.getContext('2d')
+    zeichnung.fillStyle = '#339966'
+    zeichnung.fillRect(0, 0, 32, 32)
+    return canvas.toDataURL('image/png').split(',')[1]
+  })
+  await fotoEingabe.setInputFiles({ name: 'profil.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') })
+  await ersatz.page.getByText('Dein Profilfoto wurde gespeichert.', { exact: true }).waitFor()
+  const foto = sql(`select profilfoto from charwali_profile where id='${ersatz.id}'`)
+  assert.match(foto, /^data:image\/jpeg;base64,/)
+  const zweitesGeraet = await browser.newContext(devices['iPhone 13'])
+  try {
+    const seite = await zweitesGeraet.newPage()
+    await ersatz.anmelden(app.href, seite)
+    await seite.waitForFunction((src) => {
+      const bild = document.querySelector('.lobby-profilfoto img')
+      return bild?.src === src && bild.naturalWidth > 0
+    }, foto)
+  } finally {
+    await zweitesGeraet.close()
+  }
+  const andereKonten = [host, gast1, gast2, gast3].map(({ id }) => `'${id}'`).join(',')
+  assert.equal(sql(`select count(*) from charwali_profile where id in (${andereKonten}) and profilfoto is not null`), '0')
+  console.log('Profilfoto nach erneuter Anmeldung in eigenständigem mobilen Browserprofil geladen')
+
+  const bisherigeSitze = sitze()
+  const ersatzHand = testhand(3, { [host.id]: 3 })
+  const guthabenErsatz = () => Number(sql(`select spielstand->>'token' from spielstaende where id='${ersatz.id}'`))
+  const vorher = guthabenErsatz()
+  await host.page.getByRole('timer', { name: /Rückmeldefrist/ }).waitFor({ timeout: 25000 })
+  const rueckmeldefrist = Date.parse(stand().spielstatus.rueckmeldungen[host.id])
+  assert.ok(rueckmeldefrist - Date.now() > 54000)
+  await klick(ersatz.page, 'Für freien Platz melden')
+  await ersatz.page.getByText(/^Für einen freien Platz vorgemerkt\./).waitFor()
+  const wartestatus = () => sql(`select status from charwali_ersatzwarteliste
+    where hand_id='${ersatzHand}' and spieler_id='${ersatz.id}'`)
+  assert.equal(wartestatus(), 'wartet')
+  assert.equal(guthabenErsatz(), vorher)
+  for (const id of sitze().slice(1)) {
+    await klick(nachfolgendeSpieler.find((person) => person.id === id).page, 'Nächste Karte aufdecken')
+  }
+  await warte(() => stand().phase === 'auswertung', 'Hand vor Fristablauf abgerechnet')
+  assert.equal(stand().spielstatus.topf, 0)
+  assert.equal(sitze()[0], host.id)
+  assert.equal(wartestatus(), 'wartet')
+  const alteBuchung = () => sql(`select jsonb_agg(to_jsonb(b) order by runde) from charwali_gebuehrenbuchungen b
+    where hand_id='${ersatzHand}'`)
+  const buchung = alteBuchung()
+  assert.ok(buchung)
+  await ersatz.page.getByText('Der Spieltisch ist bereit', { exact: true }).waitFor({ timeout: 70000 })
+  await host.page.getByText('Dein Sitzplatz wurde freigegeben.', { exact: true }).waitFor()
+  assert.ok(Date.now() >= rueckmeldefrist)
+  assert.equal(wartestatus(), 'vermittelt')
+  assert.deepEqual(sitze(), [ersatz.id, ...bisherigeSitze.slice(1)])
+  assert.equal(guthabenErsatz(), vorher)
+  assert.equal(alteBuchung(), buchung)
+  const bildAmSitz = gast1.page.locator('.spieler').filter({ hasText: `Fristentest 4 ${suffix}` }).locator('img[src^="data:image/jpeg"]')
+  await bildAmSitz.waitFor()
+  assert.equal(await bildAmSitz.getAttribute('src'), foto)
+  console.log('Fünf Sitzungen: Meldung gespeichert, 60 Sekunden abgelaufen, Ersatz am selben Sitz, Tisch automatisch offen')
+
+  const neueBesetzung = [ersatz, gast1, gast2, gast3]
+  await Promise.all(neueBesetzung.map(({ page }) => klick(page, 'Bereit')))
+  assert.equal(guthabenErsatz(), vorher)
+  const geber = neueBesetzung.find(({ id }) => id === stand().kartengeber_id)
+  assert.ok(geber)
+  await klick(geber.page, 'Karten verteilen')
+  await warte(() => stand().phase === 'verteilen', 'Aufnahme der nächsten Hand')
+  assert.equal(guthabenErsatz(), vorher - 5)
+  assert.equal(alteBuchung(), buchung)
+  console.log('Ersatzguthaben erst beim nächsten Austeilen einmalig um 5 Token reduziert')
+
   // Remove every seated browser, start a fresh test hand, and let real
   // time elapse for all four independent 15-second turns.
   const guthaben = sql(`select jsonb_agg(spielstand order by id) from spielstaende where id in
     (${sitze().map((id) => `'${id}'`).join(',')})`)
-  await Promise.all([host, gast1, gast2, gast3].map(({ context }) => context.close()))
+  await Promise.all([host, ...neueBesetzung].map(({ context }) => context.close()))
   const offlineHand = testhand(0)
   const begann = Date.now()
   await warte(() => stand().phase === 'bereit', 'Abbruch ohne Browser', 72000)
@@ -222,7 +297,7 @@ try {
   assert.equal(sql(`select brutto||'|'||gebuehr||'|'||grund from charwali_gebuehrenbuchungen where hand_id='${offlineHand}'`),
     '20|20|alle_aufdeckfristen_versaeumt')
   assert.equal(sql(`select jsonb_agg(spielstand order by id) from spielstaende where id in
-    (${[host, gast1, gast2, gast3].map(({ id }) => `'${id}'`).join(',')})`), guthaben)
+    (${neueBesetzung.map(({ id }) => `'${id}'`).join(',')})`), guthaben)
   assert.ifError(workerfehler)
   console.log('Alle Browser geschlossen: vier reale Fristen, Resttopf einmal verbucht, Sitze frei, Guthaben erhalten')
 } finally {

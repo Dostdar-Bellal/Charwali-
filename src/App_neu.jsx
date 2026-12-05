@@ -168,11 +168,11 @@ export default function App() {
   const gespeicherterSortierEntwurf = useRef(null)
 
   useEffect(() => {
-    if (!benutzerId || gewählterTisch) return
+    if (!benutzerId || tischId || training) return
 
     let aktiv = true
     const vorherigerTisch = gespeicherterTisch(benutzerId)
-    let wiederherstellungGeprueft = !vorherigerTisch
+    let wiederherstellungGeprueft = !vorherigerTisch || Boolean(gewählterTisch)
     let laedt = false
     let erneut = false
     const laden = async () => {
@@ -196,8 +196,8 @@ export default function App() {
             setReservierungen(new Map(reserviert.data.map((tisch) => [tisch.tisch_id, tisch])))
             const zugeteilt = reserviert.data.find((tisch) => tisch.vermittelt)
             const tisch = tabellen.data?.find(({ id }) => id === zugeteilt?.tisch_id)
-            if (tisch && !tisch.wartung && plaetze.data?.some(({ tisch_id, spieler_id }) =>
-              tisch_id === tisch.id && spieler_id === benutzerId)) {
+            // The RPC already checks the assigned seat in the same snapshot as the queue.
+            if (tisch && !tisch.wartung) {
               gespeicherterTisch(benutzerId, tisch.id)
               setGewählterTisch({ id: tisch.id, nummer: tisch.tisch_nummer, einsatz: tisch.einsatz })
               setTischId(tisch.id)
@@ -247,7 +247,7 @@ export default function App() {
       clearInterval(intervall)
       supabase.removeChannel(kanal)
     }
-  }, [benutzerId, gewählterTisch])
+  }, [benutzerId, gewählterTisch, tischId, training])
 
   const ungueltigerEinladungscode = Boolean(einladungscode && !einladungscodeMuster.test(einladungscode))
   useEffect(() => {
@@ -476,13 +476,15 @@ export default function App() {
             if (error) setMeldung(error.message)
           }
           if (!plaetze.error) {
-            const laenderNachSpieler = new Map(laenderAntwort.data?.map(({ spieler_id, land_code }) =>
-              [spieler_id, land_code]))
+            const profileNachSpieler = new Map(laenderAntwort.data?.map((eintrag) =>
+              [eintrag.spieler_id, eintrag]))
             setOnlineSitzplaetze((bisher) => {
-              const vorher = new Map(bisher.map(({ spieler_id, land_code }) => [spieler_id, land_code]))
+              const vorher = new Map(bisher.map((platz) => [platz.spieler_id, platz]))
+              const profile = laenderAntwort.error ? vorher : profileNachSpieler
               return plaetze.data.map((platz) => ({
                 ...platz,
-                land_code: (laenderAntwort.error ? vorher : laenderNachSpieler).get(platz.spieler_id),
+                land_code: profile.get(platz.spieler_id)?.land_code,
+                profilfoto: profile.get(platz.spieler_id)?.profilfoto,
               }))
             })
           }
@@ -711,39 +713,36 @@ export default function App() {
   }, [phase, handId, sortierFrist])
 
 const [authMeldung, setAuthMeldung] = useState('')
-const [spielerFotos, setSpielerFotos] = useState(() => {
-  try {
-    return JSON.parse(localStorage.getItem('charwali-spieler-fotos')) || {}
-  } catch {
-    return {}
-  }
-})
+const eigenesProfilfoto = profil?.id === benutzerId ? profil?.profilfoto : null
+const spielerFotos = sichtbareSitze.map((sitz) =>
+  sitz.spieler_id === benutzerId ? eigenesProfilfoto : sitz.profilfoto)
 
-function spielerFotoAendern(index, event) {
-  const datei = event.target.files[0]
-  if (!datei) return
+async function spielerFotoAendern(event) {
+  const datei = event.currentTarget.files[0]
+  event.currentTarget.value = ''
+  if (!datei || !benutzerId) return
 
-  if (!datei.type.startsWith('image/')) {
-    alert('Bitte ein Bild auswählen.')
-    return
-  }
-
-  const reader = new FileReader()
-
-  reader.onload = () => {
-    const neueFotos = {
-      ...spielerFotos,
-      [index]: reader.result,
+  return tischAktion(async () => {
+    try {
+      if (!datei.type.startsWith('image/') || datei.size > 10 * 1024 * 1024) {
+        throw new Error('Bitte wähle ein Bild mit höchstens 10 MB.')
+      }
+      const bild = await createImageBitmap(datei)
+      const canvas = document.createElement('canvas')
+      const faktor = Math.min(1, 256 / Math.max(bild.width, bild.height))
+      canvas.width = Math.max(1, Math.round(bild.width * faktor))
+      canvas.height = Math.max(1, Math.round(bild.height * faktor))
+      canvas.getContext('2d').drawImage(bild, 0, 0, canvas.width, canvas.height)
+      bild.close()
+      const profilfoto = canvas.toDataURL('image/jpeg', 0.8)
+      const { error } = await supabase.rpc('charwali_profilfoto_speichern', { p_foto: profilfoto })
+      if (error) throw error
+      setProfil((bisher) => bisher?.id === benutzerId ? { ...bisher, profilfoto } : bisher)
+      setMeldung('Dein Profilfoto wurde gespeichert.')
+    } catch (error) {
+      setMeldung('Profilfoto konnte nicht gespeichert werden. ' + error.message)
     }
-
-    setSpielerFotos(neueFotos)
-    localStorage.setItem(
-      'charwali-spieler-fotos',
-      JSON.stringify(neueFotos),
-    )
-  }
-
-  reader.readAsDataURL(datei)
+  })
 }
 const [authLaden, setAuthLaden] = useState(false)
 const [guthabenVersion, setGuthabenVersion] = useState(0)
@@ -759,7 +758,7 @@ const [guthabenVersion, setGuthabenVersion] = useState(0)
     let aktiv = true
     const laden = async () => {
       const { data, error } = await supabase.from('charwali_profile')
-        .select('spieler_name, land_code').eq('id', benutzerId).maybeSingle()
+        .select('spieler_name, land_code, profilfoto').eq('id', benutzerId).maybeSingle()
       if (!aktiv) return
       if (error) setAuthMeldung('Profil laden fehlgeschlagen: ' + error.message)
       else setProfil(data ? { ...data, id: benutzerId } : null)
@@ -889,7 +888,7 @@ const anmelden = async () => {
         setProfilFehler(error.code === '23505' ? nameVergeben : error.message)
         return
       }
-      setProfil({ ...data, id: benutzerId })
+      setProfil((bisher) => ({ ...bisher, ...data, id: benutzerId }))
       setProfilEntwurf(null)
       setAuthMeldung('Profil gespeichert.')
     })
@@ -1424,7 +1423,7 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
     <div className="lobby-profilfoto" style={{ textAlign: 'center', margin: '15px 0' }}>
       <label style={{ cursor: 'pointer' }}>
         <img
-          src={spielerFotos[3] || ''}
+          src={eigenesProfilfoto || undefined}
           alt="Mein Profilfoto"
           onError={(event) => {
             event.currentTarget.style.display = 'none'
@@ -1436,12 +1435,12 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
             height: '75px',
             borderRadius: '50%',
             objectFit: 'cover',
-            display: spielerFotos[3] ? 'block' : 'none',
+            display: eigenesProfilfoto ? 'block' : 'none',
             margin: '0 auto 5px',
           }}
         />
 
-        {!spielerFotos[3] && (
+        {!eigenesProfilfoto && (
           <div style={{ fontSize: '40px' }}>👤</div>
         )}
 
@@ -1451,7 +1450,8 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
           type="file"
           accept="image/*"
           style={{ display: 'none' }}
-          onChange={(event) => spielerFotoAendern(3, event)}
+          disabled={beschaeftigt}
+          onChange={spielerFotoAendern}
         />
       </label>
     </div>
@@ -1507,17 +1507,29 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
             className={`tischbelegung ${belegungsFarbe[anzahl] ?? ''}`}>
             {reserviert > 0 ? `${besetzt} besetzt, ${reserviert} reserviert` : belegungsText[anzahl] ?? '–'}
           </span>
-          {ersatzGesucht > 0 && !wartung && (
+          {(ersatzGesucht > 0 || tischInfo?.vorgemerkt) && !wartung && (
             <div className="ersatzaufruf">
-              <strong>Ersatzspieler gesucht – {ersatzGesucht} {ersatzGesucht === 1 ? 'Platz' : 'Plätze'}</strong>
-              <button type="button" disabled={beschaeftigt || tischInfo.vorgemerkt || hatSitz === true}
-                onClick={() => tischAktion(async () => {
-                  const { error } = await supabase.rpc('charwali_ersatz_melden', { p_tisch_id: tisch.id })
-                  if (!error) setReservierungen((alt) => new Map(alt).set(tisch.id, { ...tischInfo, vorgemerkt: true }))
-                  setMeldung(error?.message ?? 'Du bist für einen freien Platz vorgemerkt.')
-                })}>
-                {tischInfo.vorgemerkt ? 'Vorgemerkt' : 'Für freien Platz melden'}
-              </button>
+              {tischInfo.vorgemerkt ? (
+                <strong role="status">Für einen freien Platz vorgemerkt. Der Tisch öffnet sich bei Zuteilung automatisch.</strong>
+              ) : (
+                <>
+                  <strong>Ersatzspieler gesucht – {ersatzGesucht} {ersatzGesucht === 1 ? 'Platz' : 'Plätze'}</strong>
+                  <button type="button" disabled={beschaeftigt || hatSitz === true}
+                    onClick={() => tischAktion(async () => {
+                      const { data, error } = await supabase.rpc('charwali_ersatz_melden', { p_tisch_id: tisch.id })
+                      if (error || data?.erfolg !== true || !data.meldung_nr) {
+                        setMeldung('Ersatzmeldung konnte nicht bestätigt werden. ' + (error?.message ?? 'Bitte versuche es erneut.'))
+                        return
+                      }
+                      setReservierungen((alt) => new Map(alt).set(tisch.id, {
+                        ...(alt?.get(tisch.id) ?? tischInfo), vorgemerkt: true,
+                      }))
+                      setMeldung('')
+                    })}>
+                    Für freien Platz melden
+                  </button>
+                </>
+              )}
             </div>
           )}
         </div>

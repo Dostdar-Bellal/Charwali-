@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { createRequire } from 'node:module'
-import { vergleichePacks } from '../../src/spielregeln.js'
 
 const { chromium } = createRequire(import.meta.url)('playwright-core')
 const api = new URL(process.env.CHARWALI_TEST_API)
@@ -157,26 +156,11 @@ try {
   assert.equal(getSpiel().spielstatus.topf, 20)
 
   for (const { page } of spieler) {
-    await page.getByText('Du kannst weitersortieren.', { exact: true }).waitFor({ timeout: 100000 })
-    assert.equal(await uhr(page).textContent(), '0')
+    await page.getByRole('button', { name: 'Erste Karte aufdecken', exact: true })
+      .waitFor({ timeout: 100000 })
   }
-  for (const { id, page } of spieler) {
-    const karten = JSON.parse(sql(`select karten from charwali_spieler_karten
-      where tisch_id='${tischId}' and spieler_id='${id}'`))
-    const packs = Array.from({ length: 4 }, (_, n) => karten.slice(n * 3, n * 3 + 3))
-    packs.sort((a, b) => vergleichePacks(b, a))
-    for (const [index, pack] of packs.entries()) {
-      for (const karte of pack) {
-        await page.locator('.eigene-hand').getByRole('button',
-          { name: `${karte.name} ${karte.farbe}`, exact: true }).dragTo(page.locator('.pack-feld').nth(index))
-      }
-    }
-    await klick(page, 'Letzte Karte ablegen')
-    const antwort = page.waitForResponse((response) =>
-      response.url().endsWith('/rpc/charwali_spiel_aktion') && response.request().postDataJSON().p_aktion === 'packs_speichern')
-    await klick(page, 'Runden starten')
-    assert.equal((await (await antwort).json()).erfolg, true)
-  }
+  assert.equal(sql(`select count(*) from charwali_spieler_karten
+    where tisch_id='${tischId}' and sortieren_fertig`), '4')
   assert.equal(getSpiel().phase, 'runde')
   assert.equal(datenstand(), stand)
   console.log('Tisch 1: Reload, Wiedereinstieg und Serversortierung nach 90 Sekunden geprüft')

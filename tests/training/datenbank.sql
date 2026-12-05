@@ -13,19 +13,19 @@ declare
   entwurf jsonb;
   packs jsonb;
 begin
-  assert public.charwali_training_buchen(hand,1,konto,2) = 2;
-  assert public.charwali_training_buchen(hand,1,konto,2) = 2;
-  for i in 1..7 loop
+  assert public.charwali_training_buchen(hand,1,konto,4) = 4;
+  assert public.charwali_training_buchen(hand,1,konto,4) = 4;
+  for i in 1..4 loop
     assert public.charwali_training_buchen(gen_random_uuid(),1,konto,1) = 1;
   end loop;
-  assert public.charwali_training_buchen(gen_random_uuid(),1,konto,2) = 1;
+  assert public.charwali_training_buchen(gen_random_uuid(),1,konto,4) = 2;
   assert public.charwali_training_buchen(gen_random_uuid(),1,konto,1) = 0;
   assert (select spielstand from public.spielstaende where id=konto) = '{"token":10,"bestehend":true}';
   update public.charwali_trainingsgewinne set gebucht_am = clock_timestamp() - interval '24 hours 1 second'
     where hand_id=hand;
-  assert public.charwali_training_buchen(gen_random_uuid(),1,konto,2) = 2;
+  assert public.charwali_training_buchen(gen_random_uuid(),1,konto,4) = 4;
   assert public.charwali_training_buchen(gen_random_uuid(),1,null,2) = 0;
-  assert (select spielstand from public.spielstaende where id=konto) = '{"token":12,"bestehend":true}';
+  assert (select spielstand from public.spielstaende where id=konto) = '{"token":14,"bestehend":true}';
   assert (select spielstand from public.spielstaende where id<>konto and id::text like '50000000-%') =
     '{"token":20,"bestehend":true}';
 
@@ -52,6 +52,15 @@ begin
   exception when raise_exception then
     assert sqlerrm = 'Das Pack enthält eine fremde oder doppelte Karte.';
   end;
+  select jsonb_agg(k) into karten from (select k from public.charwali_deck() k
+    order by (k->>'rang')::int desc limit 13) x;
+  packs := public.charwali_training_autopacks(karten,'[[],[],[],[]]');
+  assert jsonb_array_length(packs->0) = 4;
+  assert packs - 0 = '[[],[],[]]';
+  assert public.charwali_training_autopacks(karten,packs) = packs;
+  assert public.charwali_training_packs(karten,jsonb_build_array(
+    (select jsonb_agg(k->>'id') from jsonb_array_elements(packs->0) k), '[]'::jsonb, '[]'::jsonb, '[]'::jsonb),true) = packs;
+
 end
 $$;
 

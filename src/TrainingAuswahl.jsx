@@ -22,7 +22,7 @@ export default function TrainingAuswahl({ rest, starten, beitreten, beschaeftigt
       </button>
       {offen && (
         <div className="trainingsoptionen">
-          <p>0 Token Einsatz · Keine Verluste oder Gebühren · 1 Token pro Packgewinn, 2 für einen Vierling</p>
+          <p>0 Token Einsatz · Keine Verluste oder Gebühren · 1 Token pro Packgewinn, 4 für einen Vierling</p>
           <Trainingslimit rest={rest} />
           {[1, 2, 3].map((anzahl) => (
             <button type="button" key={anzahl} disabled={beschaeftigt} onClick={() => starten(anzahl)}>

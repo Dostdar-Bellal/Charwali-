@@ -9,7 +9,7 @@ function wiedergegebenBis(video) {
   return played.length && played.start(0) <= 0.05 ? played.end(0) : 0
 }
 
-function Informationsvideo({ bonusVerbraucht, bonusOffen, bonusOeffnen }) {
+function Informationsvideo({ bonusVerbraucht, bonusOffen, bonusOeffnen, videoWiedergabe }) {
   const video = useRef(null)
   const [status, setStatus] = useState(null)
   const [videoabschluss, setVideoabschluss] = useState(null)
@@ -69,6 +69,8 @@ function Informationsvideo({ bonusVerbraucht, bonusOffen, bonusOeffnen }) {
     }
   }, [ladeversuch])
 
+  useEffect(() => () => videoWiedergabe?.(false), [videoWiedergabe])
+
   const eingeloest = bonusVerbraucht || status?.gewinn != null
   return (
     <>
@@ -77,8 +79,12 @@ function Informationsvideo({ bonusVerbraucht, bonusOffen, bonusOeffnen }) {
       <video ref={video} className="charwali-infovideo" controls playsInline preload="metadata"
         poster={import.meta.env.BASE_URL + 'charwali-infovideo-poster.jpg'}
         aria-label="CHARWALI-Informationsvideo"
-        onPlay={() => setVideoabschluss(null)}
-        onEnded={(event) => setVideoabschluss(wiedergegebenBis(event.currentTarget) >= videodauer - 0.03)}
+        onPlay={() => { setVideoabschluss(null); videoWiedergabe?.(true) }}
+        onPause={() => videoWiedergabe?.(false)}
+        onEnded={(event) => {
+          videoWiedergabe?.(false)
+          setVideoabschluss(wiedergegebenBis(event.currentTarget) >= videodauer - 0.03)
+        }}
         onRateChange={(event) => {
           if (event.currentTarget.playbackRate !== 1) event.currentTarget.playbackRate = 1
         }}>
@@ -112,7 +118,7 @@ function Informationsvideo({ bonusVerbraucht, bonusOffen, bonusOeffnen }) {
   )
 }
 
-export default function KostenloseToken({ kostenlosOeffnen, kostenlosesRad, bonusOeffnen, bonusRad, bonusVerbraucht }) {
+export default function KostenloseToken({ videoWiedergabe, kostenlosOeffnen, kostenlosesRad, bonusOeffnen, bonusRad, bonusVerbraucht }) {
   return (
     <section className="lobby-extra" id="kostenlose-token" aria-labelledby="token-titel">
       <h3 id="token-titel">Kostenlose Token verdienen</h3>
@@ -128,7 +134,7 @@ export default function KostenloseToken({ kostenlosOeffnen, kostenlosesRad, bonu
       </div>
       <p id="werbetoken-wartezeit">Garantierte 10 Token nach einem Werbevideo · 15 Minuten Wartezeit</p>
       <p id="werbedreh-wartezeit">Zusätzlicher Glücksraddreh nach einem Werbevideo · 30 Minuten Wartezeit</p>
-      <Informationsvideo bonusOeffnen={bonusOeffnen} bonusOffen={Boolean(bonusRad)} bonusVerbraucht={bonusVerbraucht} />
+      <Informationsvideo videoWiedergabe={videoWiedergabe} bonusOeffnen={bonusOeffnen} bonusOffen={Boolean(bonusRad)} bonusVerbraucht={bonusVerbraucht} />
       {bonusRad}
       <h4>YouTube</h4>
       <div className="lobby-extra-aktionen">

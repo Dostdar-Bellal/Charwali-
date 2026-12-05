@@ -2,9 +2,11 @@ import { useEffect, useRef, useState } from 'react'
 import './App.css'
 import kartentonUrl from './assets/spielkarte.mp3'
 import LobbyExtras from './LobbyExtras.jsx'
+import LobbyMusik from './LobbyMusik.jsx'
 import Landesflagge from './Landesflagge.jsx'
 import TrainingAuswahl, { Trainingslimit } from './TrainingAuswahl.jsx'
 import useTraining from './useTraining.js'
+import Tischeinladung, { EinladungEingeben, einladungParameter } from './Tischeinladung.jsx'
 import { laender, nameVergeben, nameVorbereiten, namensfehler } from './spielerprofil.js'
 import { supabase } from './supabaseClient.js'
 import { istVierling, sortiereHand, vergleichePacks, werte } from './spielregeln.js'
@@ -20,6 +22,7 @@ const anzeigedauerLetzteRunde = 5000
 const kartenIntervall = 100
 const deckGroesse = 52
 const sortierdauer = 90000
+const einladungscodeMuster = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 let lobbyKanalNummer = 0
 const belegungsText = ['Frei', '1/4', '2/4', '3/4', 'Besetzt']
 const belegungsFarbe = ['gruen', 'gruen', 'gelb', 'gelb', 'rot']
@@ -116,6 +119,7 @@ export default function App() {
   const [sortierteHand, setSortierteHand] = useState([])
   const [packs, setPacks] = useState(leerePacks)
   const [ablegeKarte, setAblegeKarte] = useState(null)
+  const [abgelegterVierling, setAbgelegterVierling] = useState(null)
   const [sortierZeit, setSortierZeit] = useState(null)
   const [gezogeneKarteId, setGezogeneKarteId] = useState(null)
   const [meldung, setMeldung] = useState('')
@@ -135,12 +139,18 @@ export default function App() {
   const [passwort, setPasswort] = useState('')
   const [anmeldeName, setAnmeldeName] = useState('')
   const [benutzer, setBenutzer] = useState(null)
+  const [videoLaeuft, setVideoLaeuft] = useState(false)
   const [profil, setProfil] = useState(null)
   const [profilEntwurf, setProfilEntwurf] = useState(null)
   const [profilFehler, setProfilFehler] = useState('')
   const [hatSitz, setHatSitz] = useState(null)
   const [tische, setTische] = useState(null)
   const [belegung, setBelegung] = useState(null)
+  const [reservierungen, setReservierungen] = useState(null)
+  const [einladungscode, setEinladungscode] = useState(() => new URLSearchParams(location.search).get(einladungParameter))
+  const [einladungsTisch, setEinladungsTisch] = useState(null)
+  const [tischReserviert, setTischReserviert] = useState(0)
+  const sortierEntwurfWarteschlange = useRef(Promise.resolve())
   const [guthaben, setGuthaben] = useState(null)
   const benutzerId = benutzer?.id
   const { anfragen: trainingAnfragen, stand: trainingsstand, fehler: trainingFehler } =
@@ -150,7 +160,7 @@ export default function App() {
   const onlineSpiel = training ? trainingsstand.spiel : normalesSpiel
   const onlineSitzplaetze = training ? trainingsstand.sitze : normaleSitzplaetze
   const tischGewählt = tischId !== null || training
-  const trainingEntwurf = useRef(null)
+  const gespeicherterSortierEntwurf = useRef(null)
 
   useEffect(() => {
     if (!benutzerId || gewählterTisch) return
@@ -170,12 +180,14 @@ export default function App() {
       try {
         do {
           erneut = false
-          const [tabellen, plaetze] = await Promise.all([
+          const [tabellen, plaetze, reserviert] = await Promise.all([
             supabase.from('charwali_tische').select('id, tisch_nummer, einsatz, wartung'),
             supabase.from('charwali_sitzplaetze').select('tisch_id, spieler_id')
               .not('spieler_id', 'is', null),
+            supabase.rpc('charwali_tischbelegung'),
           ])
           if (!aktiv) return
+          if (!reserviert.error) setReservierungen(new Map(reserviert.data.map((tisch) => [tisch.tisch_id, tisch.reserviert])))
           if (!tabellen.error) setTische(tabellen.data)
           if (tabellen.error) setMeldung('Tische konnten nicht geladen werden: ' + tabellen.error.message)
           if (!plaetze.error) {
@@ -220,6 +232,35 @@ export default function App() {
     }
   }, [benutzerId, gewählterTisch])
 
+  const ungueltigerEinladungscode = Boolean(einladungscode && !einladungscodeMuster.test(einladungscode))
+  useEffect(() => {
+    if (!benutzerId || !einladungscode || ungueltigerEinladungscode || tischGewählt) return
+    let aktiv = true
+    const laden = async () => {
+      const { data, error } = await supabase.rpc('charwali_tischeinladung_anzeigen', { p_code: einladungscode }).maybeSingle()
+      if (!aktiv) return
+      if (error) {
+        setMeldung(error.message)
+        return
+      }
+      setEinladungsTisch(data)
+      if (!data) {
+        setMeldung('Die Einladung ist abgelaufen oder alle reservierten Plätze sind belegt.')
+        setGewählterTisch((tisch) => tisch?.einladung === einladungscode ? null : tisch)
+        setEinladungscode(null)
+        const url = new URL(location.href)
+        url.searchParams.delete(einladungParameter)
+        history.replaceState(history.state, '', url)
+      } else {
+        setGewählterTisch((tisch) => tisch?.einladung === einladungscode ? tisch
+          : { id: data.tisch_id, nummer: data.tisch_nummer, einsatz: data.einsatz, einladung: einladungscode })
+      }
+    }
+    void laden()
+    const timer = setInterval(laden, pollIntervall)
+    return () => { aktiv = false; clearInterval(timer) }
+  }, [benutzerId, einladungscode, ungueltigerEinladungscode, tischGewählt])
+
   const sitze = [...onlineSitzplaetze].sort((a, b) => a.platz_nummer - b.platz_nummer)
   const eigenerSitz = sitze.findIndex((platz) => platz.spieler_id === benutzerId)
   const sichtbareSitze = eigenerSitz < 0 || sitze.length !== 4
@@ -235,6 +276,14 @@ export default function App() {
   const revision = status.revision
   const handId = status.handId
   const fertigIds = status.fertigIds ?? []
+  const einzelnerVierling = istVierling(packs[0])
+  const vierlingRestAbgelegt = einzelnerVierling && abgelegterVierling === packs[0]
+  const normalePacksVoll = packs.every((pack) => pack.length === 3)
+  const packsNachStaerke = packs.slice(0, 3).every((pack, index) => vergleichePacks(pack, packs[index + 1]) >= 0)
+  const kannPacksAbgeben = einzelnerVierling ? vierlingRestAbgelegt :
+    sortierteHand.length === 0 && (istVierling(packs[0])
+      ? packs.slice(1).every((pack) => pack.length === 3)
+      : normalePacksVoll && Boolean(ablegeKarte))
   const eigenePacksFertig = fertigIds.includes(benutzerId)
   const serverPhase = onlineSpiel?.phase === 'warten' ? 'bereit' : onlineSpiel?.phase ?? 'bereit'
   const verteilStart = Date.parse(status.verteilStart)
@@ -324,12 +373,21 @@ export default function App() {
             if (!aktiv) return
             if (error) setMeldung('Tisch konnte nicht geprüft werden: ' + error.message)
           }
-          const [plaetze, spiel, laenderAntwort] = await Promise.all([
+          const [plaetze, spiel, laenderAntwort, reserviert] = await Promise.all([
             supabase.from('charwali_sitzplaetze').select(sitzSpalten).eq('tisch_id', id).order('platz_nummer'),
             supabase.from('charwali_spiele').select('*').eq('tisch_id', id).maybeSingle(),
             supabase.rpc('charwali_tischlaender', { p_tisch_id: id }),
+            supabase.rpc('charwali_tischbelegung'),
           ])
           if (!aktiv) return
+          if (!reserviert.error) setTischReserviert(reserviert.data.find((tisch) => tisch.tisch_id === id)?.reserviert ?? 0)
+          if (spiel.data?.phase === 'verteilen' && plaetze.data?.some(({ spieler_id }) => spieler_id === benutzerId)) {
+            const { error } = await supabase.rpc('charwali_spiel_aktion', {
+              p_tisch_id: id, p_revision: null, p_aktion: 'sortierfrist_pruefen', p_argumente: {},
+            })
+            if (!aktiv) return
+            if (error) setMeldung(error.message)
+          }
           if (!plaetze.error) {
             const laenderNachSpieler = new Map(laenderAntwort.data?.map(({ spieler_id, land_code }) =>
               [spieler_id, land_code]))
@@ -454,7 +512,7 @@ export default function App() {
     const entwurf = trainingshand.entwurf
     const einsortiert = new Set(entwurf.flat().map(({ id }) => id))
     const rest = sortiereHand(trainingshand.karten.filter(({ id }) => !einsortiert.has(id)))
-    trainingEntwurf.current = JSON.stringify(entwurf.map((pack) => pack.map(({ id }) => id)))
+    gespeicherterSortierEntwurf.current = JSON.stringify(entwurf.map((pack) => pack.map(({ id }) => id)))
     setPacks(entwurf)
     setAblegeKarte(null)
     setGezogeneKarteId(null)
@@ -464,15 +522,27 @@ export default function App() {
   }, [training, verteilt, serverPhase, geladeneHand, handId, eigenePacksFertig, trainingshand])
 
   useEffect(() => {
-    if (!trainingsraum || phase !== 'packs') return
+    if ((!trainingsraum && !tischId) || phase !== 'packs') return
     const ids = packs.map((pack) => pack.map(({ id }) => id))
     const entwurf = JSON.stringify(ids)
-    if (entwurf === trainingEntwurf.current) return
-    trainingEntwurf.current = entwurf
-    void trainingAnfragen('entwurf', trainingsraum, null, { handId, packs: ids }).then(({ error }) => {
-      if (error && trainingEntwurf.current === entwurf) trainingEntwurf.current = null
+    if (entwurf === gespeicherterSortierEntwurf.current) return
+    gespeicherterSortierEntwurf.current = entwurf
+    const argumente = { handId, packs: ids }
+    const senden = async () => {
+      const { error, data } = trainingsraum
+        ? await trainingAnfragen('entwurf', trainingsraum, null, argumente)
+        : await supabase.rpc('charwali_spiel_aktion', {
+          p_tisch_id: tischId, p_revision: null, p_aktion: 'packs_entwurf', p_argumente: argumente,
+        })
+      if ((error || !data?.erfolg) && gespeicherterSortierEntwurf.current === entwurf) {
+        gespeicherterSortierEntwurf.current = null
+        if (!trainingsraum) setMeldung(error?.message ?? data?.meldung)
+      }
+    }
+    sortierEntwurfWarteschlange.current = sortierEntwurfWarteschlange.current.then(senden).catch(() => {
+      if (gespeicherterSortierEntwurf.current === entwurf) gespeicherterSortierEntwurf.current = null
     })
-  }, [trainingsraum, phase, handId, packs, trainingshand, trainingAnfragen])
+  }, [trainingsraum, tischId, phase, handId, packs, trainingshand, trainingAnfragen, onlineSpiel])
 
   const trainingsAuszahlungen = training ? status.auszahlungen?.length : null
   const letzteTrainingsaufdeckung = useRef(null)
@@ -501,7 +571,7 @@ export default function App() {
       if (!aktiv || laedt) return
       laedt = true
       const { data, error } = await supabase.from('charwali_spieler_karten')
-        .select('karten')
+        .select('karten,sortier_entwurf')
         .eq('tisch_id', tischId)
         .eq('spieler_id', benutzerId)
         .maybeSingle()
@@ -513,10 +583,13 @@ export default function App() {
       }
 
       clearInterval(intervall)
-      setPacks(leerePacks())
+      const entwurf = data.sortier_entwurf
+      const einsortiert = new Set(entwurf.flat().map(({ id }) => id))
+      gespeicherterSortierEntwurf.current = JSON.stringify(entwurf.map((pack) => pack.map(({ id }) => id)))
+      setPacks(entwurf)
       setAblegeKarte(null)
       setGezogeneKarteId(null)
-      setSortierteHand(sortiereHand(data.karten))
+      setSortierteHand(sortiereHand(data.karten.filter(({ id }) => !einsortiert.has(id))))
       setGeladeneHand(handId)
       setMeldung('Sortiere deine Karten von stark nach schwach.')
     }
@@ -730,6 +803,13 @@ const anmelden = async () => {
     if (benutzerId) gespeicherterTisch(benutzerId, null)
     setTischId(null)
     setGewählterTisch(null)
+    setEinladungsTisch(null)
+    if (einladungscode) {
+      setEinladungscode(null)
+      const url = new URL(location.href)
+      url.searchParams.delete(einladungParameter)
+      history.replaceState(history.state, '', url)
+    }
     setOnlineSpiel(null)
     setOnlineSitzplaetze([])
     setGeladeneHand(null)
@@ -740,6 +820,7 @@ const anmelden = async () => {
     setSortierteHand([])
     setPacks(leerePacks())
     setAblegeKarte(null)
+    setAbgelegterVierling(null)
     setGezogeneKarteId(null)
   }
 
@@ -855,9 +936,9 @@ const anmelden = async () => {
     if (!gewählterTisch || !benutzerId) return
     kartentonAktivieren()
     return tischAktion(async () => {
-      const { data, error } = await supabase.rpc('charwali_tisch_beitreten', {
-        p_tisch_nummer: gewählterTisch.nummer,
-      })
+      const { data, error } = gewählterTisch.einladung
+        ? await supabase.rpc('charwali_tischeinladung_beitreten', { p_code: gewählterTisch.einladung })
+        : await supabase.rpc('charwali_tisch_beitreten', { p_tisch_nummer: gewählterTisch.nummer })
       const platz = data?.[0]
       if (error || !platz?.tisch_id) {
         if (error?.message === wartungsmeldung) tischZuruecksetzen()
@@ -867,6 +948,13 @@ const anmelden = async () => {
 
       gespeicherterTisch(benutzerId, platz.tisch_id)
       setTischId(platz.tisch_id)
+      if (gewählterTisch.einladung) {
+        setEinladungscode(null)
+        setEinladungsTisch(null)
+        const url = new URL(location.href)
+        url.searchParams.delete(einladungParameter)
+        history.replaceState(history.state, '', url)
+      }
       spieleCharwaliTon('eroeffnung')
       setMeldung(`Du sitzt an Tisch ${gewählterTisch.nummer}, Platz ${platz.platz_nummer}.`)
     })
@@ -1029,12 +1117,19 @@ if (
     setGezogeneKarteId(null)
   }
 
-  // Pack 1 mit vier Karten bedeutet: alle 13 Karten sind einsortiert.
-  // Pack 1 mit drei Karten bedeutet: eine Karte muss abgelegt werden.
   function karteAblegen() {
-    if (phase !== 'packs' || sortierteHand.length !== 1 || !packs.every((pack) => pack.length === 3)) return
+    if (phase !== 'packs') return
+    if (einzelnerVierling) {
+      setSortierteHand(sortiereHand([...sortierteHand, ...packs.slice(1).flat()]))
+      setPacks([packs[0], [], [], []])
+      setAbgelegterVierling(packs[0])
+      setGezogeneKarteId(null)
+      setMeldung('Die neun Restkarten wurden abgelegt. Du kannst jetzt die Runde starten.')
+      return
+    }
+    if (sortierteHand.length !== 1 || !normalePacksVoll) return
 
-    if (packs.slice(0, 3).some((pack, index) => vergleichePacks(pack, packs[index + 1]) < 0)) {
+    if (!packsNachStaerke) {
       setMeldung('Falsche Reihenfolge! Bitte zuerst die Packs korrigieren.')
       return
     }
@@ -1047,18 +1142,11 @@ if (
   function starteRunden() {
     if (phase !== 'packs') return
 
-    const vierling = istVierling(packs[0])
-    if ((!vierling && packs[0].length !== 3) || packs.slice(1).some((pack) => pack.length !== 3)) {
-      setMeldung('Bitte fülle Pack 1 bis 4 vollständig aus.')
+    if (!kannPacksAbgeben) {
+      setMeldung('Bitte sortiere deine Karten und lege die Restkarten ab.')
       return
     }
-
-    if (sortierteHand.length !== 0 || (!vierling && !ablegeKarte)) {
-      setMeldung('Bitte sortiere deine Karten und lege die Restkarte ab.')
-      return
-    }
-
-    if (packs.slice(0, 3).some((pack, index) => vergleichePacks(pack, packs[index + 1]) < 0)) {
+    if (!einzelnerVierling && !packsNachStaerke) {
       setMeldung('Falsche Reihenfolge! Ein stärkeres Pack muss weiter vorne liegen.')
       return
     }
@@ -1145,6 +1233,8 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
         </div>
         <h1>CHARWALI</h1>
      </header>
+     {benutzerId && <LobbyMusik key={benutzerId} benutzerId={benutzerId}
+       sichtbar={!tischGewählt} videoLaeuft={videoLaeuft} />}
 
 {!tischGewählt && (
   <>
@@ -1189,6 +1279,7 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
     <section className="spielehalle">
       <h2 className="gold-ueberschrift">CHARWALI SPIELEHALLE</h2>
       {authMeldung && <p role="status">{authMeldung}</p>}
+      {benutzerId && ungueltigerEinladungscode && <p role="status">Der Einladungscode ist ungültig.</p>}
       {meldung && <p role="status">{meldung}</p>}
 
       {benutzer && (
@@ -1278,19 +1369,25 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
 )}
       {!gewählterTisch ? (
   <>
-    {benutzerId && <LobbyExtras key={benutzerId} benutzerId={benutzerId} token={token}
+    {benutzerId && <LobbyExtras key={benutzerId} benutzerId={benutzerId} token={token} videoWiedergabe={setVideoLaeuft}
       guthabenAktualisieren={() => setGuthabenVersion((version) => version + 1)} />}
     {benutzerId && !profilEntwurf && <TrainingAuswahl rest={trainingsstand?.rest}
       beschaeftigt={beschaeftigt} fehler={trainingFehler}
       starten={(anzahl) => trainingOeffnen('erstellen', null, anzahl)}
       beitreten={(code) => trainingOeffnen('beitreten', code, null)} />}
+    {benutzerId && <EinladungEingeben oeffnen={(code) => {
+      setMeldung('')
+      setEinladungscode(code)
+    }} />}
     <h3>Wähle deinen Spieltisch</h3>
 
     {tischEinsaetze.map((standardEinsatz, index) => {
       const nummer = index + 1
       const tisch = tische?.find((eintrag) => eintrag.tisch_nummer === nummer)
       const wartung = tisch?.wartung ?? nummer <= 2
-      const anzahl = tisch && belegung ? belegung.get(tisch.id) ?? 0 : null
+      const besetzt = tisch && belegung ? belegung.get(tisch.id) ?? 0 : null
+      const reserviert = tisch ? reservierungen?.get(tisch.id) ?? 0 : 0
+      const anzahl = besetzt == null ? null : Math.min(4, besetzt + reserviert)
       return (
         <div className="lobby-tischzeile" key={nummer}>
           <button
@@ -1308,7 +1405,7 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
           </button>
           <span id={`tischbelegung-${nummer}`}
             className={`tischbelegung ${belegungsFarbe[anzahl] ?? ''}`}>
-            {belegungsText[anzahl] ?? '–'}
+            {reserviert > 0 ? `${besetzt} besetzt, ${reserviert} reserviert` : belegungsText[anzahl] ?? '–'}
           </span>
         </div>
       )
@@ -1328,6 +1425,9 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
       Einsatz: {gewählterTisch.einsatz} Token
     </p>
 
+    {einladungsTisch && gewählterTisch.einladung && (
+      <p>{einladungsTisch.reserviert} Plätze über diese Einladung verfügbar</p>
+    )}
     <p>Dein Guthaben: {token ?? '–'} Token</p>
 <div className="online-sitzplaetze">
   <h3>Spieler am Tisch</h3>
@@ -1390,6 +1490,10 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
 )}
 {tischGewählt && (
   <>
+    {!training && phase === 'bereit' && eigenerSitz >= 0 && (
+      <Tischeinladung key={tischId} tisch={gewählterTisch}
+        freiePlaetze={Math.max(0, sitze.filter((platz) => !platz.spieler_id).length - tischReserviert)} />
+    )}
     {training && (
       <section className="training-warteraum">
         <h2>Computerspiel – Training</h2>
@@ -1581,7 +1685,7 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
     ⏱️ Sortierzeit:
     <strong>{sortierZeit}</strong>
     Sekunden
-    {sortierZeit === 0 && <span>{training ? 'Deine Packs werden automatisch vervollständigt.' : 'Du kannst weitersortieren.'}</span>}
+    {sortierZeit === 0 && <span>Deine Packs werden automatisch vervollständigt.</span>}
   </div>
 )}          <div className="kartenfarben">♠ ♥ ♦ ♣</div>
         </div>
@@ -1712,7 +1816,7 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
                 onDrop={index === 3 ? handleDropZurHand : undefined}
               >
                 {index === 3
-                  ? sortierteHand.map((karte) => (
+                  ? (vierlingRestAbgelegt ? [] : sortierteHand).map((karte) => (
                       <Spielkarte
                         key={karte.id}
                         karte={karte}
@@ -1764,7 +1868,7 @@ if (ersterFreierPack >= 0) {
             <h3>Deine vier Packs</h3>
 
             <div className="packs-auswahl">
-              {packs.slice(0, 4).map((pack, index) => {
+              {packs.slice(0, einzelnerVierling ? 1 : 4).map((pack, index) => {
                 const maximaleKartenanzahl = index === 0 ? 4 : 3
   const packsVoll =
     (packs[0].length === 3 ||
@@ -1826,7 +1930,7 @@ if (ersterFreierPack >= 0) {
               })}
             </div>
 
-            <p>Noch nicht einsortiert: {sortierteHand.length} Karten</p>
+            <p>{vierlingRestAbgelegt ? '9 Restkarten abgelegt' : `Noch nicht einsortiert: ${sortierteHand.length} Karten`}</p>
 
             {ablegeKarte && (
               <p>
@@ -1835,34 +1939,17 @@ if (ersterFreierPack >= 0) {
               </p>
             )}
 
-           {sortierteHand.length === 0 &&
-  (
-    (!(packs[0].length === 4 && istVierling(packs[0])) &&
-      packs.every((pack) => pack.length === 3) &&
-      ablegeKarte) ||
-    (packs[0].length === 4 && istVierling(packs[0]) &&
-      packs.slice(1).every((pack) => pack.length === 3))
-  ) && (
-    <button type="button" disabled={beschaeftigt} onClick={starteRunden}>
-      Runden starten
-    </button>
-  )}
-{packs[0].length !== 4 &&
-  packs.every((pack) => pack.length === 3) &&
-  sortierteHand.length === 1 && (
-    <button
-  type="button"
-  onClick={karteAblegen}
-  disabled={
-    packs.every((pack) => pack.length === 3) &&
-    [0, 1, 2].some(
-      (i) => vergleichePacks(packs[i], packs[i + 1]) < 0,
-    )
-  }
->
-  Letzte Karte ablegen
-</button>
-  )}
+            {kannPacksAbgeben && (
+              <button type="button" disabled={beschaeftigt} onClick={starteRunden}>Runden starten</button>
+            )}
+            {einzelnerVierling && !vierlingRestAbgelegt && (
+              <button type="button" onClick={karteAblegen}>9 Restkarten ablegen</button>
+            )}
+            {normalePacksVoll && sortierteHand.length === 1 && (
+              <button type="button" onClick={karteAblegen} disabled={!packsNachStaerke}>
+                Letzte Karte ablegen
+              </button>
+            )}
 
           </div>
         )}

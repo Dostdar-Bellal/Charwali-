@@ -219,6 +219,7 @@ async function modus(anzahl) {
       }
     }
     if (packs[0].length !== 4) await klick(page, 'Letzte Karte ablegen')
+    if (packs[0].length === 4) await klick(page, '9 Restkarten ablegen')
     await klick(page, 'Runden starten')
   })
   await Promise.all(sorter)
@@ -230,7 +231,7 @@ async function modus(anzahl) {
   if (anzahl === 3) {
     assert.equal(ende.phase, 'vierling')
     assert.equal(ende.spielstatus.auszahlungen[0].gewinnerId, gastgeber.id)
-    assert.equal(ende.spielstatus.auszahlungen[0].netto, 2)
+    assert.equal(ende.spielstatus.auszahlungen[0].netto, 4)
   }
   assert.equal(sql(`select count(*) from charwali_gebuehrenbuchungen where hand_id='${ausgangshand}'`), '0')
   await button(page, 'Weiter spielen').waitFor()

@@ -291,7 +291,7 @@ function Gluecksrad({ bonus, schliessen, guthabenAktualisieren }) {
   )
 }
 
-export default function LobbyExtras({ benutzerId, guthabenAktualisieren, token }) {
+export default function LobbyExtras({ videoWiedergabe, benutzerId, guthabenAktualisieren, token }) {
   const [admin, setAdmin] = useState(false)
   const [offen, setOffen] = useState(null)
   const [bonusVerbraucht, setBonusVerbraucht] = useState(false)
@@ -321,7 +321,7 @@ export default function LobbyExtras({ benutzerId, guthabenAktualisieren, token }
           aria-expanded={offen === 'admin'}>Administration</button>}
       </div>
       {admin && offen === 'admin' && <Administration benutzerId={benutzerId} schliessen={() => setOffen(null)} />}
-      <KostenloseToken kostenlosOeffnen={() => setOffen('rad')} kostenlosesRad={offen === 'rad' && rad}
+      <KostenloseToken videoWiedergabe={videoWiedergabe} kostenlosOeffnen={() => setOffen('rad')} kostenlosesRad={offen === 'rad' && rad}
         bonusOeffnen={() => setOffen('bonus')} bonusRad={offen === 'bonus' && rad} bonusVerbraucht={bonusVerbraucht} />
     </>
   )

@@ -3,6 +3,7 @@ import './App.css'
 import kartentonUrl from './assets/spielkarte.mp3'
 import LobbyExtras from './LobbyExtras.jsx'
 import LobbyMusik from './LobbyMusik.jsx'
+import { Aufdeckausschlag, Verwarnungen } from './Aufdeckanzeige.jsx'
 import Landesflagge from './Landesflagge.jsx'
 import TrainingAuswahl, { Trainingslimit } from './TrainingAuswahl.jsx'
 import useTraining from './useTraining.js'
@@ -147,12 +148,16 @@ export default function App() {
   const [tische, setTische] = useState(null)
   const [belegung, setBelegung] = useState(null)
   const [reservierungen, setReservierungen] = useState(null)
+  const [serveruhr, setServeruhr] = useState(null)
+  const [uhrzeit, setUhrzeit] = useState(() => Date.now())
   const [einladungscode, setEinladungscode] = useState(() => new URLSearchParams(location.search).get(einladungParameter))
   const [einladungsTisch, setEinladungsTisch] = useState(null)
   const [tischReserviert, setTischReserviert] = useState(0)
   const sortierEntwurfWarteschlange = useRef(Promise.resolve())
   const [guthaben, setGuthaben] = useState(null)
   const benutzerId = benutzer?.id
+  const registrierterSpielername = (profil?.id === benutzerId ? profil?.spieler_name : null) ||
+    benutzer?.user_metadata?.spieler_name
   const { anfragen: trainingAnfragen, stand: trainingsstand, fehler: trainingFehler } =
     useTraining(benutzerId, Boolean(benutzerId && !gewählterTisch && !tischId && !gespeicherterTisch(benutzerId)))
   const trainingsraum = trainingsstand?.raum
@@ -187,7 +192,19 @@ export default function App() {
             supabase.rpc('charwali_tischbelegung'),
           ])
           if (!aktiv) return
-          if (!reserviert.error) setReservierungen(new Map(reserviert.data.map((tisch) => [tisch.tisch_id, tisch.reserviert])))
+          if (!reserviert.error) {
+            setReservierungen(new Map(reserviert.data.map((tisch) => [tisch.tisch_id, tisch])))
+            const zugeteilt = reserviert.data.find((tisch) => tisch.vermittelt)
+            const tisch = tabellen.data?.find(({ id }) => id === zugeteilt?.tisch_id)
+            if (tisch && !tisch.wartung && plaetze.data?.some(({ tisch_id, spieler_id }) =>
+              tisch_id === tisch.id && spieler_id === benutzerId)) {
+              gespeicherterTisch(benutzerId, tisch.id)
+              setGewählterTisch({ id: tisch.id, nummer: tisch.tisch_nummer, einsatz: tisch.einsatz })
+              setTischId(tisch.id)
+              setMeldung('Dir wurde ein freier Platz zugeteilt. Es wurde kein Einsatz abgezogen.')
+              return
+            }
+          }
           if (!tabellen.error) setTische(tabellen.data)
           if (tabellen.error) setMeldung('Tische konnten nicht geladen werden: ' + tabellen.error.message)
           if (!plaetze.error) {
@@ -310,11 +327,13 @@ export default function App() {
   const geberAnzeigeId = spielAbgeschlossen ? letzterGewinner
     : zeigtAktuellenGeber ? onlineSpiel?.kartengeber_id : null
   const weiterIds = status.weiterIds ?? []
+  const rueckmeldungen = training ? null : status.rueckmeldungen
+  const rueckmeldungOffen = Boolean(rueckmeldungen && Object.keys(rueckmeldungen).length)
   const andereStimmen = sitze.filter(({ spieler_id }) =>
     spieler_id && spieler_id !== letzterGewinner && weiterIds.includes(spieler_id)).length
   const kannWeiterspielen = training
     ? sitze.every((platz) => platz.bereit) && !weiterIds.includes(benutzerId)
-    : Boolean(handId && letzterGewinner && sitze.length === 4 &&
+    : Boolean(!rueckmeldungOffen && handId && letzterGewinner && sitze.length === 4 &&
     sitze.every((platz) => platz.spieler_id) && eigenerSitz >= 0 &&
     (benutzerId === letzterGewinner ? andereStimmen === 3 : !weiterIds.includes(benutzerId)))
   const naechsterAufdecker = aufdeckReihenfolge[aufdeckPosition]
@@ -342,8 +361,37 @@ export default function App() {
   const ersterSpieler = sitze.filter((platz) => platz.spieler_id && platz.eintrittsnummer != null)
     .sort((a, b) => a.eintrittsnummer - b.eintrittsnummer)[0]?.spieler_id
   const kannZiehen = alleBereit && !geberAnzeigeId && ersterSpieler === benutzerId
+  const aufdeckenBis = training ? null : status.aufdeckenBis
+  const serverJetzt = serveruhr ? serveruhr.zeit + (uhrzeit - serveruhr.lokal) : uhrzeit
+  const bleibt = (frist) => Math.max(0, Math.ceil((Date.parse(frist) - serverJetzt) / 1000)) || 0
+  const aufdeckSekunden = aufdeckenBis && !rundenPause ? Math.min(15, bleibt(aufdeckenBis)) : 0
   const kannAufdecken = phase === 'runde' && eigenerSitz >= 0 && !rundenPause &&
-    naechsterAufdecker === benutzerId
+    (!aufdeckenBis || aufdeckSekunden > 0) && naechsterAufdecker === benutzerId
+  const letzterAufdeckton = useRef(null)
+  const verwarnungZeit = training ? null : status.letzteVerwarnung?.zeit
+
+  useEffect(() => {
+    if (!aufdeckenBis && !rueckmeldungOffen) return
+    const aktualisiereZeit = () => setUhrzeit(Date.now())
+    const timer = setInterval(aktualisiereZeit, 100)
+    aktualisiereZeit()
+    return () => clearInterval(timer)
+  }, [aufdeckenBis, rueckmeldungOffen])
+
+  useEffect(() => {
+    const vorher = letzterAufdeckton.current
+    const gleicherZug = Boolean(aufdeckenBis && !rundenPause && vorher?.bis === aufdeckenBis && !vorher.pause)
+    letzterAufdeckton.current = {
+      bis: aufdeckenBis,
+      sekunden: gleicherZug ? Math.min(vorher.sekunden, aufdeckSekunden) : aufdeckSekunden,
+      warnung: verwarnungZeit,
+      pause: rundenPause,
+    }
+    const audio = kartenton.current?.audio
+    if (!vorher || audio?.state !== 'running') return
+    if (verwarnungZeit && verwarnungZeit !== vorher.warnung) spieleCharwaliTon('aufdeckwarnung', audio)
+    else if (gleicherZug && vorher.sekunden > aufdeckSekunden) spieleCharwaliTon('aufdecktick', audio)
+  }, [aufdeckenBis, aufdeckSekunden, verwarnungZeit, rundenPause])
   const geberSitz = sichtbareSitze.findIndex((platz) => platz.spieler_id === onlineSpiel?.kartengeber_id)
 
   const beobachteterTischId = tischId ?? gewählterTisch?.id
@@ -357,6 +405,7 @@ export default function App() {
     let erneut = false
     let naechsteBereinigung = 0
     let letzteHandId
+    let kurzeAbfrage = false
     const laden = async () => {
       if (!aktiv) return
       if (laedt) {
@@ -380,8 +429,46 @@ export default function App() {
             supabase.rpc('charwali_tischbelegung'),
           ])
           if (!aktiv) return
-          if (!reserviert.error) setTischReserviert(reserviert.data.find((tisch) => tisch.tisch_id === id)?.reserviert ?? 0)
-          if (spiel.data?.phase === 'verteilen' && plaetze.data?.some(({ spieler_id }) => spieler_id === benutzerId)) {
+          const tischInfo = reserviert.data?.find((tisch) => tisch.tisch_id === id)
+          const zeit = Date.parse(tischInfo?.serverzeit)
+          if (!reserviert.error) setTischReserviert(tischInfo?.reserviert ?? 0)
+          if (Number.isFinite(zeit)) {
+            const lokal = Date.now()
+            setServeruhr({ zeit, lokal })
+            setUhrzeit(lokal)
+          }
+          const sitztHier = plaetze.data?.some(({ spieler_id }) => spieler_id === benutzerId)
+          if (tischId && !plaetze.error && !sitztHier) {
+            const audio = kartenton.current?.audio
+            if (audio?.state === 'running') spieleCharwaliTon('aufdeckwarnung', audio)
+            const abbruch = spiel.data?.spielstatus?.letzterAbbruch
+            setTischId(null)
+            setGewählterTisch(null)
+            setOnlineSitzplaetze([])
+            setOnlineSpiel(null)
+            gespeicherterTisch(benutzerId, null)
+            setMeldung(abbruch?.spielerIds.includes(benutzerId)
+              ? 'Alle Aufdeckfristen wurden versäumt. Der restliche Topf wurde als Gebühr verbucht.'
+              : 'Dein Sitzplatz wurde freigegeben.')
+            return
+          }
+          const fristen = Object.values(spiel.data?.spielstatus?.rueckmeldungen ?? {})
+          const ersatzOffen = Boolean(spiel.data?.spielstatus?.ersatzSitze)
+          const inAufdeckung = spiel.data?.phase === 'runde'
+          const jetzt = Number.isFinite(zeit) ? zeit : Date.now()
+          kurzeAbfrage = inAufdeckung || fristen.length > 0 || ersatzOffen || spiel.data?.phase === 'verteilen'
+          if (sitztHier && (inAufdeckung || fristen.length > 0 || ersatzOffen)) {
+            const frist = Date.parse(spiel.data.spielstatus.aufdeckenBis)
+            if ((inAufdeckung && (!frist || jetzt >= frist)) || ersatzOffen ||
+                fristen.some((ende) => jetzt >= Date.parse(ende))) {
+              await supabase.rpc('charwali_spiel_aktion', {
+                p_tisch_id: id, p_revision: null, p_aktion: 'aufdeckfrist_pruefen', p_argumente: {},
+              })
+              if (!aktiv) return
+            }
+          }
+          if (spiel.data?.phase === 'verteilen' && sitztHier &&
+              (!spiel.data.sortier_ende || (Number.isFinite(zeit) ? zeit : Date.now()) >= Date.parse(spiel.data.sortier_ende))) {
             const { error } = await supabase.rpc('charwali_spiel_aktion', {
               p_tisch_id: id, p_revision: null, p_aktion: 'sortierfrist_pruefen', p_argumente: {},
             })
@@ -431,7 +518,15 @@ export default function App() {
       if (verbindung === 'SUBSCRIBED') laden()
     })
     laden()
-    const intervall = setInterval(laden, pollIntervall)
+    let intervall
+    const zyklus = async () => {
+      try {
+        await laden()
+      } finally {
+        if (aktiv) intervall = setTimeout(zyklus, kurzeAbfrage ? 450 : pollIntervall)
+      }
+    }
+    intervall = setTimeout(zyklus, 450)
     const beimSichtbarwerden = () => {
       if (!document.hidden) laden()
     }
@@ -440,11 +535,11 @@ export default function App() {
     return () => {
       aktiv = false
       aktualisieren.current = () => {}
-      clearInterval(intervall)
+      clearTimeout(intervall)
       document.removeEventListener('visibilitychange', beimSichtbarwerden)
       supabase.removeChannel(kanal)
     }
-  }, [benutzerId, beobachteterTischId])
+  }, [benutzerId, beobachteterTischId, tischId])
 
   useEffect(() => {
     if (!benutzerId || !tischId) return
@@ -501,9 +596,10 @@ export default function App() {
   useEffect(() => {
     if (!rundenPause) return
     const timer = setTimeout(() => setFreigegebeneRunde(naechsteRundeAb),
-      Math.max(0, Date.parse(naechsteRundeAb) - Date.now()))
+      Math.max(0, Date.parse(naechsteRundeAb) - (training || !serveruhr ? Date.now() :
+        serveruhr.zeit + (Date.now() - serveruhr.lokal))))
     return () => clearTimeout(timer)
-  }, [naechsteRundeAb, rundenPause])
+  }, [naechsteRundeAb, rundenPause, training, serveruhr])
 
   const trainingshand = trainingsstand?.hand
   useEffect(() => {
@@ -1164,6 +1260,8 @@ if (
 
   const toene = {
     normal: [{ frequenz: 300, dauer: 0.12 }],
+    aufdecktick: [{ frequenz: 840, dauer: 0.045 }],
+    aufdeckwarnung: [{ frequenz: 380, dauer: 0.10 }, { frequenz: 250, dauer: 0.18 }],
     gewinnerPack: [{ frequenz: 650, dauer: 0.20 }],
     token: [{ frequenz: 420, dauer: 0.10 }],
 karte: [{ frequenz: 700, dauer: 0.045 }],
@@ -1386,10 +1484,12 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
       const tisch = tische?.find((eintrag) => eintrag.tisch_nummer === nummer)
       const wartung = tisch?.wartung ?? nummer <= 2
       const besetzt = tisch && belegung ? belegung.get(tisch.id) ?? 0 : null
-      const reserviert = tisch ? reservierungen?.get(tisch.id) ?? 0 : 0
+      const tischInfo = tisch && reservierungen?.get(tisch.id)
+      const reserviert = tischInfo?.reserviert ?? 0
+      const ersatzGesucht = tischInfo?.ersatz_gesucht ?? 0
       const anzahl = besetzt == null ? null : Math.min(4, besetzt + reserviert)
       return (
-        <div className="lobby-tischzeile" key={nummer}>
+        <div className={"lobby-tischzeile" + (ersatzGesucht ? " ersatz-gesucht" : "")} key={nummer}>
           <button
             type="button"
             disabled={!benutzerId || !tisch || wartung || Boolean(profilEntwurf)}
@@ -1407,6 +1507,19 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
             className={`tischbelegung ${belegungsFarbe[anzahl] ?? ''}`}>
             {reserviert > 0 ? `${besetzt} besetzt, ${reserviert} reserviert` : belegungsText[anzahl] ?? '–'}
           </span>
+          {ersatzGesucht > 0 && !wartung && (
+            <div className="ersatzaufruf">
+              <strong>Ersatzspieler gesucht – {ersatzGesucht} {ersatzGesucht === 1 ? 'Platz' : 'Plätze'}</strong>
+              <button type="button" disabled={beschaeftigt || tischInfo.vorgemerkt || hatSitz === true}
+                onClick={() => tischAktion(async () => {
+                  const { error } = await supabase.rpc('charwali_ersatz_melden', { p_tisch_id: tisch.id })
+                  if (!error) setReservierungen((alt) => new Map(alt).set(tisch.id, { ...tischInfo, vorgemerkt: true }))
+                  setMeldung(error?.message ?? 'Du bist für einen freien Platz vorgemerkt.')
+                })}>
+                {tischInfo.vorgemerkt ? 'Vorgemerkt' : 'Für freien Platz melden'}
+              </button>
+            </div>
+          )}
         </div>
       )
     })}
@@ -1415,7 +1528,7 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
   <div className="lobby-tisch">
     <h2>DEINE CHARWALI LOBBY</h2>
 
-    <p>Willkommen, {benutzer?.email}</p>
+    {registrierterSpielername && <p>Willkommen, <Spielername>{registrierterSpielername}</Spielername></p>}
 
     <h3>
       Tisch {gewählterTisch.nummer}
@@ -1490,8 +1603,9 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
 )}
 {tischGewählt && (
   <>
-    {!training && phase === 'bereit' && eigenerSitz >= 0 && (
+    {!training && eigenerSitz >= 0 && (
       <Tischeinladung key={tischId} tisch={gewählterTisch}
+        gesperrt={phase !== 'bereit' || sitze.every((platz) => platz.spieler_id)}
         freiePlaetze={Math.max(0, sitze.filter((platz) => !platz.spieler_id).length - tischReserviert)} />
     )}
     {training && (
@@ -1526,7 +1640,7 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
 
     <button
       type="button"
-      disabled={beschaeftigt}
+      disabled={beschaeftigt || rueckmeldungOffen}
       onClick={neuesSpiel}
     >
       Neues Spiel – Lobby
@@ -1595,6 +1709,17 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
               ? 'Ein Spieler ist in die Lobby zurückgekehrt.'
               : `${weiterIds.length} von ${trainingsstand.menschen} echten Spielern haben zugestimmt.`
             : `${andereStimmen} von 3 Spielern haben zugestimmt. Danach bestätigt der Kartengeber.`}</p>
+        )}
+        {rueckmeldungOffen && Object.entries(rueckmeldungen).map(([id, frist]) => (
+          <div className="rueckmeldung" key={id}>
+            <Spielername>{nameFuer(id)}</Spielername>{' '}
+            <span role="timer" aria-label={'Rückmeldefrist für ' + nameFuer(id)}>{bleibt(frist)} s Rückmeldefrist</span>
+            {id === benutzerId && <button type="button" disabled={beschaeftigt || bleibt(frist) === 0}
+              onClick={() => spielAktion('anwesenheit_bestaetigen', { handId })}>Anwesenheit bestätigen</button>}
+          </div>
+        ))}
+        {!training && phase === 'runde' && kartenton.current?.audio.state !== 'running' && (
+          <button type="button" onClick={kartentonAktivieren}>Aufdecktöne aktivieren</button>
         )}
         {meldung && <p>{meldung}</p>}
 
@@ -1751,8 +1876,11 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
     ? '🏆 '
     : ''}
   <Spielername>{name}</Spielername>
+  {!training && <Verwarnungen anzahl={status.verwarnungen?.[sichtbareSitze[index]?.spieler_id]} />}
   <Landesflagge code={sichtbareSitze[index]?.land_code} />
 </h3>
+{phase === 'runde' && aufdeckSekunden > 0 && naechsterAufdecker === sichtbareSitze[index]?.spieler_id &&
+  <Aufdeckausschlag sekunden={aufdeckSekunden} />}
             
       {phase === 'bereit' &&
   sichtbareSitze[index]?.spieler_id && (

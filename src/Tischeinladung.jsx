@@ -16,12 +16,12 @@ export function EinladungEingeben({ oeffnen }) {
   )
 }
 
-export default function Tischeinladung({ tisch, freiePlaetze }) {
+export default function Tischeinladung({ tisch, freiePlaetze, gesperrt }) {
   const [offen, setOffen] = useState(false)
   const [zahl, setZahl] = useState(1)
   const [einladung, setEinladung] = useState(null)
   const [meldung, setMeldung] = useState('')
-  const [kopiert, setKopiert] = useState(false)
+  const [kopiert, setKopiert] = useState('')
   const [laedt, setLaedt] = useState(false)
   const verfuegbar = Math.min(3, freiePlaetze + (einladung?.reserviert ?? 0))
   const menge = Math.min(zahl, verfuegbar)
@@ -33,6 +33,7 @@ export default function Tischeinladung({ tisch, freiePlaetze }) {
 
   async function erstellen(event) {
     event.preventDefault()
+    if (gesperrt || menge < 1) return
     setLaedt(true)
     const { data, error } = await supabase.rpc('charwali_tischeinladung_erstellen', {
       p_tisch_id: tisch.id, p_plaetze: menge,
@@ -41,40 +42,47 @@ export default function Tischeinladung({ tisch, freiePlaetze }) {
     setMeldung(error?.message ?? '')
     if (data) {
       setEinladung(data)
-      setKopiert(false)
+      setKopiert('')
+    }
+  }
+
+  async function kopieren(wert, feld) {
+    try {
+      await navigator.clipboard.writeText(wert)
+      setKopiert(feld)
+    } catch {
+      setMeldung('Bitte markiere und kopiere den Text im Feld.')
     }
   }
 
   return (
     <section className="tischeinladung">
-      <button type="button" aria-expanded={offen} onClick={() => setOffen(!offen)}>Freunde einladen</button>
+      <button type="button" aria-expanded={offen} disabled={gesperrt} onClick={() => setOffen(!offen)}>Freunde einladen</button>
       {offen && (
         <>
           <p>Tisch {tisch.nummer} · Einsatz {tisch.einsatz} Token · {freiePlaetze} freie Plätze</p>
-          {verfuegbar > 0 && (
+          {(verfuegbar > 0 || gesperrt) && (
             <form onSubmit={erstellen}>
               <label>Plätze für 5 Minuten reservieren
-                <select value={menge} onChange={(event) => setZahl(Number(event.target.value))}>
+                <select disabled={gesperrt} value={menge} onChange={(event) => setZahl(Number(event.target.value))}>
                   {Array.from({ length: verfuegbar }, (_, index) => (
                     <option key={index + 1}>{index + 1}</option>
                   ))}
                 </select>
               </label>
-              <button type="submit" disabled={laedt}>Einladung erstellen</button>
+              <button type="submit" disabled={gesperrt || laedt}>Einladung erstellen</button>
             </form>
           )}
           {link && (
             <>
-              <label>Einladungscode <input value={einladung.code} readOnly onFocus={(event) => event.target.select()} /></label>
-              <label>Einladungslink <input value={link.href} readOnly onFocus={(event) => event.target.select()} /></label>
-              <button type="button" onClick={async () => {
-                try {
-                  await navigator.clipboard.writeText(link.href)
-                  setKopiert(true)
-                } catch {
-                  setMeldung('Bitte markiere und kopiere den Link im Feld.')
-                }
-              }}>{kopiert ? 'Link kopiert' : 'Link kopieren'}</button>
+              <label>Einladungscode <input value={einladung.code} disabled={gesperrt} readOnly onFocus={(event) => event.target.select()} /></label>
+              <label>Einladungslink <input value={link.href} disabled={gesperrt} readOnly onFocus={(event) => event.target.select()} /></label>
+              <button type="button" disabled={gesperrt} onClick={() => kopieren(einladung.code, 'code')}>
+                {kopiert === 'code' ? 'Code kopiert' : 'Code kopieren'}
+              </button>
+              <button type="button" disabled={gesperrt} onClick={() => kopieren(link.href, 'link')}>
+                {kopiert === 'link' ? 'Link kopiert' : 'Link kopieren'}
+              </button>
               <p>Gültig bis {new Date(einladung.endet_am).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}</p>
             </>
           )}

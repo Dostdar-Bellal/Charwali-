@@ -90,12 +90,13 @@ function Administration({ benutzerId, schliessen }) {
         {data.buchungen.length === 0 ? <p>Auf dieser Seite gibt es keine Buchungen.</p> :
           <div className="lobby-extra-tabelle" tabIndex={0} role="region" aria-label="Gebührenbuchungen">
             <table>
-              <thead><tr>{['Zeitpunkt', 'Tisch', 'Hand-ID', 'Runde', 'Brutto', 'Gebühr', 'Netto']
+              <thead><tr>{['Zeitpunkt', 'Tisch', 'Hand-ID', 'Runde', 'Brutto', 'Gebühr', 'Netto', 'Grund']
                 .map((titel) => <th scope="col" key={titel}>{titel}</th>)}</tr></thead>
               <tbody>{data.buchungen.map((b) => <tr key={b.hand_id + '/' + b.runde}>
                 <td>{datum.format(Date.parse(b.gebucht_am))}</td><td>{b.tisch_nummer ?? '–'}</td>
                 <td>{b.hand_id}</td><td>{b.runde}</td>
                 <td>{zahl.format(b.brutto)}</td><td>{zahl.format(b.gebuehr)}</td><td>{zahl.format(b.netto)}</td>
+                <td>{b.grund === 'alle_aufdeckfristen_versaeumt' ? 'Alle Aufdeckfristen versäumt' : 'Spielgebühr'}</td>
               </tr>)}</tbody>
             </table>
           </div>}

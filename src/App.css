@@ -1458,3 +1458,50 @@ css
 .lobbymusik button {
   margin: 0.3rem;
 }
+
+.aufdeckuhr {
+  position: absolute;
+  inset-inline-end: 0.1rem;
+  top: 0.3rem;
+  display: grid;
+  gap: 2px;
+  pointer-events: none;
+}
+.aufdeckuhr i {
+  display: block;
+  width: 0.6rem;
+  height: 2px;
+  background: currentColor;
+  border-radius: 2px;
+}
+.aufdeckuhr.gruen { color: #5dfa9b; }
+.aufdeckuhr.gelb { color: #ffe15a; }
+.aufdeckuhr.rot { color: #ff6668; }
+.aufdeckwarnungen {
+  display: inline-flex;
+  gap: 0.2rem;
+  margin-inline-start: 0.3rem;
+}
+.aufdeckwarnungen i {
+  width: 0.48rem;
+  height: 0.48rem;
+  border-radius: 50%;
+  background: #ff6668;
+}
+.ersatz-gesucht {
+  outline: 1px solid #ffab5d;
+  border-radius: 0.65rem;
+}
+.ersatzaufruf {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+  justify-content: center;
+  color: #ffbd82;
+}
+.rueckmeldung button {
+  margin-inline-start: 0.5rem;
+}
+.tischeinladung :disabled { filter: grayscale(1); }

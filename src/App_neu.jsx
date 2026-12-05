@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import './App.css'
 import kartentonUrl from './assets/spielkarte.mp3'
 import LobbyExtras from './LobbyExtras.jsx'
+import { flaggeFuer, laender, nameVergeben, nameVorbereiten, namensfehler } from './spielerprofil.js'
 import { supabase } from './supabaseClient.js'
 import { istVierling, sortiereHand, vergleichePacks, werte } from './spielregeln.js'
 
@@ -31,6 +32,10 @@ function gespeicherterTisch(benutzerId, speichern) {
   }
   return null
 }
+function Spielername({ children }) {
+  return <bdi dir="auto" className="spielername">{children}</bdi>
+}
+
 function Spielkarte({
   karte,
   verdeckt = false,
@@ -127,7 +132,10 @@ export default function App() {
   const [passwort, setPasswort] = useState('')
   const [anmeldeName, setAnmeldeName] = useState('')
   const [benutzer, setBenutzer] = useState(null)
-  const [profilName, setProfilName] = useState('')
+  const [profil, setProfil] = useState(null)
+  const [profilEntwurf, setProfilEntwurf] = useState(null)
+  const [profilFehler, setProfilFehler] = useState('')
+  const [hatSitz, setHatSitz] = useState(null)
   const [tische, setTische] = useState(null)
   const [belegung, setBelegung] = useState(null)
   const [guthaben, setGuthaben] = useState(null)
@@ -166,6 +174,9 @@ export default function App() {
               anzahl.set(tisch_id, (anzahl.get(tisch_id) ?? 0) + 1)
             }
             setBelegung(anzahl)
+            const sitztAmTisch = plaetze.data.some(({ spieler_id }) => spieler_id === benutzerId)
+            setHatSitz(sitztAmTisch)
+            if (sitztAmTisch) setProfilEntwurf(null)
           }
           if (!wiederherstellungGeprueft && !tabellen.error && !plaetze.error) {
             wiederherstellungGeprueft = true
@@ -509,11 +520,11 @@ const [guthabenVersion, setGuthabenVersion] = useState(0)
   useEffect(() => {
     if (!benutzerId) return
     let aktiv = true
-    supabase.from('charwali_profile').select('spieler_name').eq('id', benutzerId).maybeSingle()
+    supabase.from('charwali_profile').select('spieler_name, land_code').eq('id', benutzerId).maybeSingle()
       .then(({ data, error }) => {
         if (!aktiv) return
         if (error) setAuthMeldung('Profil laden fehlgeschlagen: ' + error.message)
-        setProfilName(data?.spieler_name ?? '')
+        setProfil(data ? { ...data, id: benutzerId } : null)
       })
     return () => { aktiv = false }
   }, [benutzerId])
@@ -545,7 +556,7 @@ const [guthabenVersion, setGuthabenVersion] = useState(0)
   const einsatzVerfuegbar = token != null && Number(token) >= gewählterTisch?.einsatz
 
 const registrieren = async () => {
-  const name = anmeldeName.trim()
+  const name = nameVorbereiten(anmeldeName)
   const mail = email.trim()
 
   setAuthLaden(true)
@@ -553,6 +564,13 @@ const registrieren = async () => {
 
   if (!name || !mail || !passwort) {
     setAuthMeldung('Bitte Spielername, E-Mail und Passwort eingeben.')
+    setAuthLaden(false)
+    return
+  }
+
+  const fehler = namensfehler(name)
+  if (fehler) {
+    setAuthMeldung(fehler)
     setAuthLaden(false)
     return
   }
@@ -573,7 +591,7 @@ const registrieren = async () => {
     setAuthMeldung(
       error.message.includes('charwali_profile_spieler_name_normalisiert_key') ||
       error.message.includes('Dieser Spielername ist bereits vergeben')
-        ? 'Dieser Spielername ist bereits vergeben. Bitte wähle einen anderen.'
+        ? nameVergeben
         : 'Registrierung fehlgeschlagen: ' + error.message
     )
     return
@@ -606,8 +624,35 @@ const anmelden = async () => {
     setGuthaben(null)
     setTische(null)
     setBelegung(null)
-    setProfilName('')
+    setProfil(null)
+    setProfilEntwurf(null)
+    setHatSitz(null)
     tischZuruecksetzen()
+  }
+
+  async function profilSpeichern(event) {
+    event.preventDefault()
+    if (!profilEntwurf || tischId || gewählterTisch || hatSitz !== false) return
+
+    const name = profilEntwurf.spieler_name === profil.spieler_name
+      ? profil.spieler_name : nameVorbereiten(profilEntwurf.spieler_name)
+    const fehler = name === profil.spieler_name ? '' : namensfehler(name)
+    setProfilFehler(fehler)
+    if (fehler) return
+
+    await tischAktion(async () => {
+      const { data, error } = await supabase.rpc('charwali_profil_speichern', {
+        p_spieler_name: name,
+        p_land_code: profilEntwurf.land_code || null,
+      }).single()
+      if (error) {
+        setProfilFehler(error.code === '23505' ? nameVergeben : error.message)
+        return
+      }
+      setProfil({ ...data, id: benutzerId })
+      setProfilEntwurf(null)
+      setAuthMeldung('Profil gespeichert.')
+    })
   }
 
   function tischZuruecksetzen() {
@@ -1020,6 +1065,8 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
         <input
           type="text"
           placeholder="Spielername"
+          className="spielername-eingabe"
+          dir="auto"
           value={anmeldeName}
           onChange={(e) => setAnmeldeName(e.target.value)}
         />
@@ -1057,9 +1104,43 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
       {benutzer && (
   <>
     <div style={{ textAlign: 'center', fontWeight: 'bold', margin: '10px 0' }}>
-      Angemeldet als: {profilName || benutzer.user_metadata?.spieler_name || benutzer.email}
+      Angemeldet als: <Spielername>{(profil?.id === benutzerId && profil.spieler_name) || benutzer.user_metadata?.spieler_name || benutzer.email}</Spielername>
+      {profil?.id === benutzerId && profil.land_code && (
+        <div>{flaggeFuer(profil.land_code)} {laender.find(({ code }) => code === profil.land_code)?.name}</div>
+      )}
     </div>
 
+    {!gewählterTisch && hatSitz === false && profil?.id === benutzerId && (
+      profilEntwurf ? (
+        <form className="spielerprofil" aria-label="Profil bearbeiten" onSubmit={profilSpeichern}>
+          <label>
+            Spielername
+            <input autoFocus required dir="auto" className="spielername-eingabe" value={profilEntwurf.spieler_name}
+              onChange={(event) => setProfilEntwurf({ ...profilEntwurf, spieler_name: event.target.value })} />
+          </label>
+          <label>
+            Land und Flagge
+            <select value={profilEntwurf.land_code ?? ''}
+              onChange={(event) => setProfilEntwurf({ ...profilEntwurf, land_code: event.target.value })}>
+              <option value="">Keine Angabe</option>
+              {laender.map(({ code, name }) => (
+                <option key={code} value={code}>{flaggeFuer(code)} {name}</option>
+              ))}
+            </select>
+          </label>
+          {profilFehler && <p role="alert">{profilFehler}</p>}
+          <div className="spielerprofil-aktionen">
+            <button type="submit" disabled={beschaeftigt}>Speichern</button>
+            <button type="button" disabled={beschaeftigt} onClick={() => setProfilEntwurf(null)}>Abbrechen</button>
+          </div>
+        </form>
+      ) : (
+        <button type="button" disabled={beschaeftigt} onClick={() => {
+          setProfilFehler('')
+          setProfilEntwurf(profil)
+        }}>Profil bearbeiten</button>
+      )
+    )}
     <div className="lobby-profilfoto" style={{ textAlign: 'center', margin: '15px 0' }}>
       <label style={{ cursor: 'pointer' }}>
         <img
@@ -1097,6 +1178,7 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
     <button
   type="button"
   onClick={abmelden}
+  disabled={beschaeftigt}
   style={{ display: 'block', margin: '10px auto' }}
 >
   Abmelden
@@ -1118,7 +1200,7 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
         <div className="lobby-tischzeile" key={nummer}>
           <button
             type="button"
-            disabled={!benutzerId || !tisch || wartung}
+            disabled={!benutzerId || !tisch || wartung || Boolean(profilEntwurf)}
             aria-describedby={`tischbelegung-${nummer}`}
             onClick={() => {
               if (!tisch || wartung) return
@@ -1160,7 +1242,7 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
     <span>Platz {platz.platz_nummer}</span>
 
     <strong>
-      {platz.spieler_name || 'Noch frei'}
+      <Spielername>{platz.spieler_name || 'Noch frei'}</Spielername>
     </strong>
 
     <span>
@@ -1281,14 +1363,14 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
       <section className="statusbereich" aria-live="polite">
         
         {ergebnisRunde != null && letzterGewinner && (
-          <p><strong>{ergebnisRunde}. Runde – {nameFuer(letzterGewinner)} gewinnt {nettogewinn} Token</strong></p>
+          <p><strong>{ergebnisRunde}. Runde – <Spielername>{nameFuer(letzterGewinner)}</Spielername> gewinnt {nettogewinn} Token</strong></p>
         )}
         {zeigtSpielgebuehr && <p>Spielgebühr: {status.gebuehrProzent} %</p>}
         {zuWenigToken && (spielAbgeschlossen || phase === 'bereit') && (
           <p>Dein Guthaben reicht für den Einsatz von {gewählterTisch.einsatz} Token nicht aus.</p>
         )}
         {phase === 'runde' && !rundenPause && naechsterAufdecker && (
-          <p>{runde + 1}. Runde – {nameFuer(naechsterAufdecker)} deckt auf.</p>
+          <p>{runde + 1}. Runde – <Spielername>{nameFuer(naechsterAufdecker)}</Spielername> deckt auf.</p>
         )}
         {spielAbgeschlossen && !zeigtLetztePacks && letzterGewinner && (
           <p>{andereStimmen} von 3 Spielern haben zugestimmt. Danach bestätigt der Kartengeber.</p>
@@ -1319,7 +1401,7 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
             {ziehungen.map((eintrag) => (
               <div className="ziehkarte" key={eintrag.spielerId}>
                 <Spielkarte karte={eintrag.karte} />
-                <strong>{nameFuer(eintrag.spielerId)}</strong>
+                <strong><Spielername>{nameFuer(eintrag.spielerId)}</Spielername></strong>
 
                 {eintrag.spielerId === onlineSpiel?.kartengeber_id && (
                   <span className="gewinner-markierung">
@@ -1349,7 +1431,7 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
   <h2>CHARWALI</h2>
 {geberAnzeigeId && (
   <div className="kartengeber-anzeige">
-    🃏 {spielAbgeschlossen ? 'Nächster Kartengeber' : 'Kartengeber'}: <strong>{nameFuer(geberAnzeigeId)}</strong>
+    🃏 {spielAbgeschlossen ? 'Nächster Kartengeber' : 'Kartengeber'}: <strong><Spielername>{nameFuer(geberAnzeigeId)}</Spielername></strong>
   </div>
 )} {!regulaeresSpielende && <div className={`gemeinsamer-topf ${topf > 0 ? 'topf-aktiv' : ''}`}>
   <span>🪙 GEMEINSAMER TOPF</span>
@@ -1361,7 +1443,7 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
             {phase === 'bereit' && (sitze.filter((platz) => platz.spieler_id).length < 4
               ? 'Warte auf Mitspieler' : 'Der Spieltisch ist bereit')}
             {phase === 'gezogen' && 'Der Kartengeber steht fest'}
-            {animationLaeuft && `${kartengeber} verteilt die Karten.`}
+            {animationLaeuft && <><Spielername>{kartengeber}</Spielername> verteilt die Karten.</>}
             {phase === 'verteilen' && !animationLaeuft && (eigenePacksFertig
               ? `Packs gespeichert. ${fertigIds.length} von 4 Spielern sind fertig.`
               : 'Deine Karten werden geladen')}
@@ -1447,7 +1529,7 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
   {markierterSpieler && markierterSpieler === sichtbareSitze[index]?.spieler_id
     ? '🏆 '
     : ''}
-  {name}
+  <Spielername>{name}</Spielername>
 </h3>
             
       {phase === 'bereit' &&

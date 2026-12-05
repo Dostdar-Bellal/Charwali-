@@ -1325,3 +1325,43 @@ css
 .tischbelegung:is(.gruen, .gelb, .rot) {
   box-shadow: 0 0 0.45rem var(--belegungsfarbe);
 }
+
+.spielername,
+.spielername-eingabe {
+  font-family: system-ui, sans-serif;
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+.spielername {
+  overflow-wrap: anywhere;
+}
+
+.spielerprofil {
+  display: grid;
+  gap: 12px;
+  max-width: 24rem;
+  margin: 12px auto;
+  text-align: start;
+}
+
+.spielerprofil label {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.spielerprofil input,
+.spielerprofil select {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 8px;
+  font-size: 1rem;
+}
+
+.spielerprofil-aktionen {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

@@ -66,8 +66,7 @@ async function spielerAnmelden(tisch, sitz) {
   await page.addInitScript(() => {
     window.charwaliTestergebnisse = []
     new MutationObserver(() => {
-      const zeilen = [...document.querySelectorAll('.statusbereich *')]
-        .filter((element) => element.childElementCount === 0)
+      const zeilen = [...document.querySelectorAll('.statusbereich p > strong')]
         .map((element) => element.textContent.trim())
         .filter((text) => /^\d+\. Runde – .* gewinnt \d+ Token$/.test(text))
       if (zeilen.length) window.charwaliTestergebnisse.push(zeilen)

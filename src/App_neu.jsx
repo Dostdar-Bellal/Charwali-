@@ -2,7 +2,10 @@ import { useEffect, useRef, useState } from 'react'
 import './App.css'
 import kartentonUrl from './assets/spielkarte.mp3'
 import LobbyExtras from './LobbyExtras.jsx'
-import { flaggeFuer, laender, nameVergeben, nameVorbereiten, namensfehler } from './spielerprofil.js'
+import Landesflagge from './Landesflagge.jsx'
+import TrainingAuswahl, { Trainingslimit } from './TrainingAuswahl.jsx'
+import useTraining from './useTraining.js'
+import { laender, nameVergeben, nameVorbereiten, namensfehler } from './spielerprofil.js'
 import { supabase } from './supabaseClient.js'
 import { istVierling, sortiereHand, vergleichePacks, werte } from './spielregeln.js'
 
@@ -118,8 +121,8 @@ export default function App() {
   const [meldung, setMeldung] = useState('')
   const [gewählterTisch, setGewählterTisch] = useState(null)
   const [tischId, setTischId] = useState(null)
-  const [onlineSpiel, setOnlineSpiel] = useState(null)
-  const [onlineSitzplaetze, setOnlineSitzplaetze] = useState([])
+  const [normalesSpiel, setOnlineSpiel] = useState(null)
+  const [normaleSitzplaetze, setOnlineSitzplaetze] = useState([])
   const [geladeneHand, setGeladeneHand] = useState(null)
   const [verteilung, setVerteilung] = useState(null)
   const [freigegebeneRunde, setFreigegebeneRunde] = useState(null)
@@ -140,7 +143,14 @@ export default function App() {
   const [belegung, setBelegung] = useState(null)
   const [guthaben, setGuthaben] = useState(null)
   const benutzerId = benutzer?.id
-  const tischGewählt = tischId !== null
+  const { anfragen: trainingAnfragen, stand: trainingsstand, fehler: trainingFehler } =
+    useTraining(benutzerId, Boolean(benutzerId && !gewählterTisch && !tischId && !gespeicherterTisch(benutzerId)))
+  const trainingsraum = trainingsstand?.raum
+  const training = Boolean(trainingsraum)
+  const onlineSpiel = training ? trainingsstand.spiel : normalesSpiel
+  const onlineSitzplaetze = training ? trainingsstand.sitze : normaleSitzplaetze
+  const tischGewählt = tischId !== null || training
+  const trainingEntwurf = useRef(null)
 
   useEffect(() => {
     if (!benutzerId || gewählterTisch) return
@@ -253,7 +263,9 @@ export default function App() {
   const weiterIds = status.weiterIds ?? []
   const andereStimmen = sitze.filter(({ spieler_id }) =>
     spieler_id && spieler_id !== letzterGewinner && weiterIds.includes(spieler_id)).length
-  const kannWeiterspielen = Boolean(handId && letzterGewinner && sitze.length === 4 &&
+  const kannWeiterspielen = training
+    ? sitze.every((platz) => platz.bereit) && !weiterIds.includes(benutzerId)
+    : Boolean(handId && letzterGewinner && sitze.length === 4 &&
     sitze.every((platz) => platz.spieler_id) && eigenerSitz >= 0 &&
     (benutzerId === letzterGewinner ? andereStimmen === 3 : !weiterIds.includes(benutzerId)))
   const naechsterAufdecker = aufdeckReihenfolge[aufdeckPosition]
@@ -312,12 +324,23 @@ export default function App() {
             if (!aktiv) return
             if (error) setMeldung('Tisch konnte nicht geprüft werden: ' + error.message)
           }
-          const [plaetze, spiel] = await Promise.all([
+          const [plaetze, spiel, laenderAntwort] = await Promise.all([
             supabase.from('charwali_sitzplaetze').select(sitzSpalten).eq('tisch_id', id).order('platz_nummer'),
             supabase.from('charwali_spiele').select('*').eq('tisch_id', id).maybeSingle(),
+            supabase.rpc('charwali_tischlaender', { p_tisch_id: id }),
           ])
           if (!aktiv) return
-          if (!plaetze.error) setOnlineSitzplaetze(plaetze.data)
+          if (!plaetze.error) {
+            const laenderNachSpieler = new Map(laenderAntwort.data?.map(({ spieler_id, land_code }) =>
+              [spieler_id, land_code]))
+            setOnlineSitzplaetze((bisher) => {
+              const vorher = new Map(bisher.map(({ spieler_id, land_code }) => [spieler_id, land_code]))
+              return plaetze.data.map((platz) => ({
+                ...platz,
+                land_code: (laenderAntwort.error ? vorher : laenderNachSpieler).get(platz.spieler_id),
+              }))
+            })
+          }
           if (!spiel.error) {
             const neueHandId = spiel.data?.spielstatus?.handId
             if (neueHandId !== letzteHandId) {
@@ -424,6 +447,51 @@ export default function App() {
     return () => clearTimeout(timer)
   }, [naechsteRundeAb, rundenPause])
 
+  const trainingshand = trainingsstand?.hand
+  useEffect(() => {
+    if (!training || !verteilt || serverPhase !== 'verteilen' || geladeneHand === handId ||
+        eigenePacksFertig || !trainingshand?.karten) return
+    const entwurf = trainingshand.entwurf
+    const einsortiert = new Set(entwurf.flat().map(({ id }) => id))
+    const rest = sortiereHand(trainingshand.karten.filter(({ id }) => !einsortiert.has(id)))
+    trainingEntwurf.current = JSON.stringify(entwurf.map((pack) => pack.map(({ id }) => id)))
+    setPacks(entwurf)
+    setAblegeKarte(null)
+    setGezogeneKarteId(null)
+    setSortierteHand(rest)
+    setGeladeneHand(handId)
+    setMeldung('Sortiere deine Karten von stark nach schwach.')
+  }, [training, verteilt, serverPhase, geladeneHand, handId, eigenePacksFertig, trainingshand])
+
+  useEffect(() => {
+    if (!trainingsraum || phase !== 'packs') return
+    const ids = packs.map((pack) => pack.map(({ id }) => id))
+    const entwurf = JSON.stringify(ids)
+    if (entwurf === trainingEntwurf.current) return
+    trainingEntwurf.current = entwurf
+    void trainingAnfragen('entwurf', trainingsraum, null, { handId, packs: ids }).then(({ error }) => {
+      if (error && trainingEntwurf.current === entwurf) trainingEntwurf.current = null
+    })
+  }, [trainingsraum, phase, handId, packs, trainingshand, trainingAnfragen])
+
+  const trainingsAuszahlungen = training ? status.auszahlungen?.length : null
+  const letzteTrainingsaufdeckung = useRef(null)
+  const aufgedeckteTrainingspacks = phase === 'runde' ? runde * 4 + aufdeckPosition
+    : spielAbgeschlossen ? (trainingsAuszahlungen ?? 0) * 4 : 0
+  useEffect(() => {
+    if (!training || !handId) {
+      letzteTrainingsaufdeckung.current = null
+      return
+    }
+    const vorher = letzteTrainingsaufdeckung.current
+    letzteTrainingsaufdeckung.current = { handId, anzahl: aufgedeckteTrainingspacks }
+    const audio = kartenton.current?.audio
+    if (vorher?.handId !== handId || vorher.anzahl >= aufgedeckteTrainingspacks || audio?.state !== 'running') return
+    const gewinn = aufgedeckteTrainingspacks % 4 === 0
+    spieleCharwaliTon(gewinn ? 'gewinnerPack' : 'normal', audio)
+    if (gewinn) spieleCharwaliTon('token', audio)
+  }, [training, handId, aufgedeckteTrainingspacks])
+
   useEffect(() => {
     if (!benutzerId || !tischId || serverPhase !== 'verteilen' || !handId || eigenePacksFertig || !verteilt) return
 
@@ -520,13 +588,16 @@ const [guthabenVersion, setGuthabenVersion] = useState(0)
   useEffect(() => {
     if (!benutzerId) return
     let aktiv = true
-    supabase.from('charwali_profile').select('spieler_name, land_code').eq('id', benutzerId).maybeSingle()
-      .then(({ data, error }) => {
-        if (!aktiv) return
-        if (error) setAuthMeldung('Profil laden fehlgeschlagen: ' + error.message)
-        setProfil(data ? { ...data, id: benutzerId } : null)
-      })
-    return () => { aktiv = false }
+    const laden = async () => {
+      const { data, error } = await supabase.from('charwali_profile')
+        .select('spieler_name, land_code').eq('id', benutzerId).maybeSingle()
+      if (!aktiv) return
+      if (error) setAuthMeldung('Profil laden fehlgeschlagen: ' + error.message)
+      else setProfil(data ? { ...data, id: benutzerId } : null)
+    }
+    void laden()
+    const timer = setInterval(laden, pollIntervall)
+    return () => { aktiv = false; clearInterval(timer) }
   }, [benutzerId])
 
   useEffect(() => {
@@ -549,11 +620,11 @@ const [guthabenVersion, setGuthabenVersion] = useState(0)
       aktiv = false
       clearInterval(intervall)
     }
-  }, [benutzerId, tischId, handId, topf, spielAbgeschlossen, guthabenVersion])
+  }, [benutzerId, tischId, handId, topf, spielAbgeschlossen, guthabenVersion, trainingsAuszahlungen])
 
   const token = guthaben?.benutzerId === benutzerId ? guthaben?.token : null
   const zuWenigToken = token != null && Number(token) < gewählterTisch?.einsatz
-  const einsatzVerfuegbar = token != null && Number(token) >= gewählterTisch?.einsatz
+  const einsatzVerfuegbar = training || (token != null && Number(token) >= gewählterTisch?.einsatz)
 
 const registrieren = async () => {
   const name = nameVorbereiten(anmeldeName)
@@ -684,16 +755,18 @@ const anmelden = async () => {
     }
   }
 
-  async function spielAktion(aktion, argumente = {}, danach, id = tischId) {
+  async function spielAktion(aktion, argumente = {}, danach, id = trainingsraum ?? tischId) {
     if (!id || eigenerSitz < 0) return false
 
     return tischAktion(async () => {
-      const { data, error } = await supabase.rpc('charwali_spiel_aktion', {
-        p_tisch_id: id,
-        p_revision: revision ?? null,
-        p_aktion: aktion,
-        p_argumente: argumente,
-      })
+      const { data, error } = training
+        ? await trainingAnfragen(aktion, id, null, { ...argumente, revision })
+        : await supabase.rpc('charwali_spiel_aktion', {
+          p_tisch_id: id,
+          p_revision: revision ?? null,
+          p_aktion: aktion,
+          p_argumente: argumente,
+        })
       if (error || !data?.erfolg) {
         setMeldung(error?.code === 'PGRST202'
           ? 'Die Multiplayer-Funktion fehlt in Supabase.'
@@ -746,13 +819,12 @@ const anmelden = async () => {
   }
 
   function neuesSpiel() {
-    if (spielAbgeschlossen || (phase === 'bereit' && !handId)) {
+    if (spielAbgeschlossen || phase === 'trainingWarten' || (phase === 'bereit' && !handId)) {
       return spielAktion('verlassen', {}, tischZuruecksetzen)
     }
   }
 
-  function spielBetreten() {
-    if (!gewählterTisch || !benutzerId) return
+  function kartentonAktivieren() {
     const Audio = window.AudioContext || window.webkitAudioContext
     if (Audio) {
       if (!kartenton.current) {
@@ -766,6 +838,22 @@ const anmelden = async () => {
       }
       kartenton.current.audio.resume().catch(() => {})
     }
+  }
+
+  function trainingOeffnen(aktion, raum, anzahl) {
+    kartentonAktivieren()
+    return tischAktion(async () => {
+      const { data, error } = await trainingAnfragen(aktion, raum, anzahl)
+      if (!error && data?.raum) {
+        setMeldung('')
+        spieleCharwaliTon('eroeffnung')
+      }
+    })
+  }
+
+  function spielBetreten() {
+    if (!gewählterTisch || !benutzerId) return
+    kartentonAktivieren()
     return tischAktion(async () => {
       const { data, error } = await supabase.rpc('charwali_tisch_beitreten', {
         p_tisch_nummer: gewählterTisch.nummer,
@@ -981,8 +1069,10 @@ if (
     })
   }
 
-  function spieleCharwaliTon(art) {
-  const audio = new (window.AudioContext || window.webkitAudioContext)()
+  function spieleCharwaliTon(art, vorhandenerKontext) {
+  const Audio = window.AudioContext || window.webkitAudioContext
+  if (!Audio) return
+  const audio = vorhandenerKontext ?? new Audio()
 
   const toene = {
     normal: [{ frequenz: 300, dauer: 0.12 }],
@@ -1034,11 +1124,11 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
     zeit += ton.dauer + 0.06
   })
 
-  setTimeout(() => audio.close(), 5000)
+  if (!vorhandenerKontext) setTimeout(() => audio.close(), 5000)
 }
   async function naechsteAufdeckung() {
     if (phase !== 'runde' || !kannAufdecken) return
-    if (await spielAktion('aufdecken')) {
+    if (await spielAktion('aufdecken') && !training) {
       spieleCharwaliTon(aufdeckPosition === 3 ? 'gewinnerPack' : 'normal')
       if (aufdeckPosition === 3) spieleCharwaliTon('token')
     }
@@ -1106,7 +1196,7 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
     <div style={{ textAlign: 'center', fontWeight: 'bold', margin: '10px 0' }}>
       Angemeldet als: <Spielername>{(profil?.id === benutzerId && profil.spieler_name) || benutzer.user_metadata?.spieler_name || benutzer.email}</Spielername>
       {profil?.id === benutzerId && profil.land_code && (
-        <div>{flaggeFuer(profil.land_code)} {laender.find(({ code }) => code === profil.land_code)?.name}</div>
+        <div><Landesflagge code={profil.land_code} /></div>
       )}
     </div>
 
@@ -1124,9 +1214,10 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
               onChange={(event) => setProfilEntwurf({ ...profilEntwurf, land_code: event.target.value })}>
               <option value="">Keine Angabe</option>
               {laender.map(({ code, name }) => (
-                <option key={code} value={code}>{flaggeFuer(code)} {name}</option>
+                <option key={code} value={code}>{name}</option>
               ))}
             </select>
+            <Landesflagge code={profilEntwurf.land_code} />
           </label>
           {profilFehler && <p role="alert">{profilFehler}</p>}
           <div className="spielerprofil-aktionen">
@@ -1189,6 +1280,10 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
   <>
     {benutzerId && <LobbyExtras key={benutzerId} benutzerId={benutzerId} token={token}
       guthabenAktualisieren={() => setGuthabenVersion((version) => version + 1)} />}
+    {benutzerId && !profilEntwurf && <TrainingAuswahl rest={trainingsstand?.rest}
+      beschaeftigt={beschaeftigt} fehler={trainingFehler}
+      starten={(anzahl) => trainingOeffnen('erstellen', null, anzahl)}
+      beitreten={(code) => trainingOeffnen('beitreten', code, null)} />}
     <h3>Wähle deinen Spieltisch</h3>
 
     {tischEinsaetze.map((standardEinsatz, index) => {
@@ -1242,7 +1337,7 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
     <span>Platz {platz.platz_nummer}</span>
 
     <strong>
-      <Spielername>{platz.spieler_name || 'Noch frei'}</Spielername>
+      <Spielername>{platz.spieler_name || 'Noch frei'}</Spielername>{' '}<Landesflagge code={platz.land_code} />
     </strong>
 
     <span>
@@ -1295,6 +1390,24 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
 )}
 {tischGewählt && (
   <>
+    {training && (
+      <section className="training-warteraum">
+        <h2>Computerspiel – Training</h2>
+        <Trainingslimit rest={trainingsstand.rest} />
+        {phase === 'trainingWarten' && (
+          <>
+            <p>{sitze.filter((sitz) => !sitz.computer).length} von {trainingsstand.menschen} echten Spielern verbunden</p>
+            <label>Einladungscode <input readOnly value={trainingsraum} onFocus={(event) => event.target.select()} /></label>
+            <p>Teile den Code mit deinen Mitspielern. Sobald alle da sind, beginnt das Training.</p>
+            <button type="button" disabled={beschaeftigt} onClick={neuesSpiel}>Neues Spiel – Lobby</button>
+          </>
+        )}
+        {trainingFehler && !meldung && <p role="alert">{trainingFehler}</p>}
+        {phase !== 'trainingWarten' && kartenton.current?.audio.state !== 'running' && (
+          <button type="button" onClick={kartentonAktivieren}>Kartenton aktivieren</button>
+        )}
+      </section>
+    )}
     <div className="steuerung"> 
  <div className="aktionsleiste">
   {spielAbgeschlossen && !zeigtLetztePacks && (
@@ -1373,7 +1486,11 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
           <p>{runde + 1}. Runde – <Spielername>{nameFuer(naechsterAufdecker)}</Spielername> deckt auf.</p>
         )}
         {spielAbgeschlossen && !zeigtLetztePacks && letzterGewinner && (
-          <p>{andereStimmen} von 3 Spielern haben zugestimmt. Danach bestätigt der Kartengeber.</p>
+          <p>{training
+            ? sitze.some((platz) => !platz.bereit)
+              ? 'Ein Spieler ist in die Lobby zurückgekehrt.'
+              : `${weiterIds.length} von ${trainingsstand.menschen} echten Spielern haben zugestimmt.`
+            : `${andereStimmen} von 3 Spielern haben zugestimmt. Danach bestätigt der Kartengeber.`}</p>
         )}
         {meldung && <p>{meldung}</p>}
 
@@ -1425,7 +1542,7 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
 
         </section>
       )}
-    <section className={`tisch neuer-tisch ${phase === 'packs' ? 'pack-phase' : ''} ${animationLaeuft ? 'verteil-phase' : ''}`}>
+    {phase !== 'trainingWarten' && <section className={`tisch neuer-tisch ${phase === 'packs' ? 'pack-phase' : ''} ${animationLaeuft ? 'verteil-phase' : ''}`}>
         <div className="tisch-mitte">
   <div className="ornament">✦</div>
   <h2>CHARWALI</h2>
@@ -1433,7 +1550,7 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
   <div className="kartengeber-anzeige">
     🃏 {spielAbgeschlossen ? 'Nächster Kartengeber' : 'Kartengeber'}: <strong><Spielername>{nameFuer(geberAnzeigeId)}</Spielername></strong>
   </div>
-)} {!regulaeresSpielende && <div className={`gemeinsamer-topf ${topf > 0 ? 'topf-aktiv' : ''}`}>
+)} {!training && !regulaeresSpielende && <div className={`gemeinsamer-topf ${topf > 0 ? 'topf-aktiv' : ''}`}>
   <span>🪙 GEMEINSAMER TOPF</span>
 
   <strong>{topf} Token</strong>
@@ -1449,7 +1566,7 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
               : 'Deine Karten werden geladen')}
             {phase === 'sortieren' && 'Deine Karten werden vorbereitet'}
             {phase === 'packs' && 'Sortiere deine Karten'}
-            {phase === 'vierling' && 'Vierling gewinnt den Topf'}
+            {phase === 'vierling' && !training && 'Vierling gewinnt den Topf'}
           </p>
 {phase === 'packs' && Number.isFinite(sortierFrist) && sortierZeit !== null && (
   <div
@@ -1464,7 +1581,7 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
     ⏱️ Sortierzeit:
     <strong>{sortierZeit}</strong>
     Sekunden
-    {sortierZeit === 0 && <span>Du kannst weitersortieren.</span>}
+    {sortierZeit === 0 && <span>{training ? 'Deine Packs werden automatisch vervollständigt.' : 'Du kannst weitersortieren.'}</span>}
   </div>
 )}          <div className="kartenfarben">♠ ♥ ♦ ♣</div>
         </div>
@@ -1530,6 +1647,7 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
     ? '🏆 '
     : ''}
   <Spielername>{name}</Spielername>
+  <Landesflagge code={sichtbareSitze[index]?.land_code} />
 </h3>
             
       {phase === 'bereit' &&
@@ -1541,7 +1659,7 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
   </div>
 )}     
 <div className="tokenstand">
-  <strong>Token: {index === 3 ? token ?? '–' : status.guthaben?.[sichtbareSitze[index]?.spieler_id] ?? '–'}</strong>
+  <strong>{sichtbareSitze[index]?.computer ? 'Computerspieler' : <>Token: {index === 3 ? token ?? '–' : status.guthaben?.[sichtbareSitze[index]?.spieler_id] ?? '–'}</>}</strong>
   
 </div>
 <p className="einsatzanzeige">
@@ -1748,7 +1866,7 @@ if (ersterFreierPack >= 0) {
 
           </div>
         )}
-            </section>
+            </section>}
 
   </>
 )}

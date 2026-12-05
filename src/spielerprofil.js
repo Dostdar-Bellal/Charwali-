@@ -9,11 +9,6 @@ export const laender = laendercodes.map((code) => ({
   name: regionsnamen.of(code),
 })).sort((a, b) => a.name.localeCompare(b.name, 'de'))
 
-export function flaggeFuer(code) {
-  return String.fromCodePoint(...Array.from(code, (buchstabe) =>
-    buchstabe.charCodeAt(0) - 65 + 0x1f1e6))
-}
-
 export function nameVorbereiten(eingabe) {
   return eingabe.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, '').normalize('NFC')
 }

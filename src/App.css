@@ -1375,3 +1375,60 @@ css
   flex-wrap: wrap;
   gap: 8px;
 }
+
+.spielerland {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4em;
+  max-width: 100%;
+  font-size: 0.85em;
+  overflow-wrap: anywhere;
+  color: #fff1c8;
+}
+
+.spielerland img {
+  flex: none;
+  border-radius: 2px;
+  box-shadow: 0 0 0 1px #ffffff42;
+}
+
+.spieler h3 .spielerland {
+  display: flex;
+  margin-top: 0.25rem;
+  font-weight: normal;
+  text-shadow: none;
+}
+
+.trainingsauswahl {
+  margin: 1.25rem auto;
+  max-width: 32rem;
+  padding: 1rem;
+  border: 1px solid #dcb557;
+  border-radius: 0.85rem;
+  background: #19382d;
+}
+
+.trainingsauswahl button.training-start {
+  width: 100%;
+  background: #e2bc60;
+  color: #252013;
+  font-weight: 750;
+}
+
+.trainingsoptionen, .trainingsoptionen form, .trainingsoptionen label, .training-warteraum label {
+  display: grid;
+  gap: 0.55rem;
+}
+
+.training-warteraum {
+  max-width: 32rem;
+  margin: 1rem auto;
+  padding: 1rem;
+  text-align: center;
+}
+
+.trainingsoptionen input, .training-warteraum input {
+  box-sizing: border-box;
+  width: 100%;
+}

@@ -27,8 +27,13 @@ for migration in supabase/migrations/*.sql; do
   if [[ "$migration" == *202612040003_* ]]; then
     sql < tests/lobby/wartezeiten-bestand.sql
   fi
+  if [[ "$migration" == *202612050001_* ]]; then
+    sql < tests/spielerprofil/bestandskonto-vorher.sql
+  fi
   sql < "$migration"
 done
+sql < tests/spielerprofil/bestandskonto-nachher.sql
+echo 'PostgreSQL: Bestandskonto, Guthaben und Administratorrechte nach Profilmigration und Umbenennung erhalten'
 sql < tests/lobby/wartezeiten.sql
 sql < tests/gebuehren/abrechnung.sql
 sql <<'SQL'

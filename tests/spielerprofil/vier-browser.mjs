@@ -16,7 +16,7 @@ const sql = (query) => execFileSync('docker', [
 
 const pw = 'Charwali-Nur-Lokal-2026!'
 const daten = [
-  { original: 'نصیر', name: 'نصیر ۴۲', code: 'AF', dir: 'rtl' },
+  { original: 'Nasir60', name: 'نصیر', code: 'AF', dir: 'rtl' },
   { original: 'Élodie 19', name: 'Élodie 19', code: 'FR', dir: 'ltr' },
   { original: 'پښتو ۱۲', name: 'پښتو ۱۲', code: 'PK', dir: 'rtl' },
   { original: 'Müller & Co. 7', name: 'Müller & Co. 7', code: 'DE', dir: 'ltr' },
@@ -87,14 +87,14 @@ try {
     await page.goto(app.href)
     const eingabe = page.getByPlaceholder('Spielername')
     await eingabe.fill(datenSatz.original)
-    assert.equal(await eingabe.evaluate((el) => getComputedStyle(el).direction), datenSatz.dir)
+    assert.equal(await eingabe.evaluate((el) => getComputedStyle(el).direction), datenSatz.original === datenSatz.name ? datenSatz.dir : 'ltr')
     await page.getByPlaceholder('E-Mail').fill(email)
     await page.getByPlaceholder('Passwort').fill(pw)
     await klick(page, 'Registrieren')
     await button(page, 'Profil bearbeiten').waitFor()
     const { user: { id } } = await session(page)
     spieler.push({ ...datenSatz, page, id, email })
-    await pruefeName(page.locator('.spielehalle'), datenSatz.original, datenSatz.dir)
+    await pruefeName(page.locator('.spielehalle'), datenSatz.original, datenSatz.original === datenSatz.name ? datenSatz.dir : 'ltr')
   }
 
   const erster = spieler[0]
@@ -116,7 +116,7 @@ try {
   const entwurf = await profilOeffnen(erster.page)
   await entwurf.fill('Wird nicht gespeichert')
   await klick(erster.page, 'Abbrechen')
-  await pruefeName(erster.page.locator('.spielehalle'), erster.original, erster.dir)
+  await pruefeName(erster.page.locator('.spielehalle'), erster.original, 'ltr')
 
   for (const name of ['', '   ', 'Name\u202e', 'Name\u200b', 'ÉLODIE 19', 'E\u0301LODIE 19']) {
     await speichern(erster.page, name)
@@ -138,6 +138,17 @@ try {
     await page.getByText(land, { exact: false }).first().waitFor()
     await ueberlaufPruefen(page)
   }
+  const landAnzeige = erster.page.getByText('🇦🇫 Afghanistan', { exact: true })
+  await landAnzeige.waitFor()
+  await speichern(erster.page, erster.name, 'DE')
+  await erster.page.getByText('🇩🇪 Deutschland', { exact: true }).waitFor()
+  assert.equal(await landAnzeige.count(), 0)
+  await speichern(erster.page, erster.name, erster.code)
+  await landAnzeige.waitFor()
+  assert.ok(await erster.page.evaluate(async () => {
+    const [schrift] = await document.fonts.load('16px "Charwali Noto Sans Arabic"', 'نصیر')
+    return schrift?.status === 'loaded'
+  }))
   assert.equal(bestand(), vorher)
   assert.equal(warten(), wartezeit)
   assert.equal(sql('select count(*) from auth.users'), '4')
@@ -196,10 +207,17 @@ try {
     await klick(erster.page, '4 Karten ziehen')
     await warteAuf(() => spiel()?.spielstatus.revision !== revision)
   } while (spiel().phase === 'bereit')
+  const nachZiehung = spiel()
+  const gezogeneIds = nachZiehung.spielstatus.ziehungen.map(({ spielerId }) => spielerId)
+  assert.ok(gezogeneIds.length > 0)
   for (const { page } of spieler) {
-    for (const { name, dir } of spieler) await pruefeName(page.locator('.ziehkarten'), name, dir)
+    // Nach einem Gleichstand zeigt der Tisch nur die zuletzt gezogenen Karten.
+    for (const id of gezogeneIds) {
+      const { name, dir } = spieler.find((eintrag) => eintrag.id === id)
+      await pruefeName(page.locator('.ziehkarten'), name, dir)
+    }
   }
-  const geber = spieler.find(({ id }) => id === spiel().kartengeber_id)
+  const geber = spieler.find(({ id }) => id === nachZiehung.kartengeber_id)
   for (const { page } of spieler) await pruefeName(page.locator('.kartengeber-anzeige'), geber.name, geber.dir)
   await klick(geber.page, 'Karten verteilen')
   await pruefeName(erster.page.locator('.tisch-mitte p').filter({ hasText: 'verteilt die Karten' }), geber.name, geber.dir)

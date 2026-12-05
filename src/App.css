@@ -1326,9 +1326,19 @@ css
   box-shadow: 0 0 0.45rem var(--belegungsfarbe);
 }
 
+@font-face {
+  font-family: 'Charwali Noto Sans Arabic';
+  src: url('@fontsource-variable/noto-sans-arabic/files/noto-sans-arabic-arabic-wght-normal.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  unicode-range: U+0600-06FF, U+0750-077F, U+0870-08FF, U+200C-200D,
+    U+FB50-FDFF, U+FE70-FEFC, U+10E60-10EFF, U+1EE00-1EEFF;
+}
+
 .spielername,
 .spielername-eingabe {
-  font-family: system-ui, sans-serif;
+  font-family: 'Charwali Noto Sans Arabic', system-ui, sans-serif;
   letter-spacing: normal;
   text-transform: none;
 }

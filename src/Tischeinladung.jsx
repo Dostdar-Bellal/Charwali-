@@ -60,7 +60,7 @@ export default function Tischeinladung({ tisch, freiePlaetze, gesperrt }) {
       <button type="button" aria-expanded={offen} disabled={gesperrt} onClick={() => setOffen(!offen)}>Freunde einladen</button>
       {offen && (
         <>
-          <p>Tisch {tisch.nummer} · Einsatz {tisch.einsatz} Token · {freiePlaetze} freie Plätze</p>
+          <p>Tisch {tisch.kennung ?? tisch.nummer} · Einsatz {tisch.einsatz} Token · {freiePlaetze} freie Plätze</p>
           {(verfuegbar > 0 || gesperrt) && (
             <form onSubmit={erstellen}>
               <label>Plätze für 5 Minuten reservieren

@@ -261,7 +261,7 @@ async function flaggenAmNormalenTisch() {
   const landGeaendert = await rpc(page, 'charwali_profil_speichern', { p_spieler_name: name, p_land_code: 'AF' })
   assert.ok(landGeaendert.ok)
   await flagge(page, '.spielehalle', 'Afghanistan')
-  await klick(page, 'Tisch 5 – 100 Token')
+  await klick(page, 'Tisch 5-A')
   await klick(page, 'Spiel betreten')
   await flagge(page, '.tisch .spieler.unten', 'Afghanistan')
   assert.equal(await page.locator('.spieler.unten h3 bdi').textContent(), name)

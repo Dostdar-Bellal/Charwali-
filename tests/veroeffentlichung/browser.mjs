@@ -25,7 +25,7 @@ const appFehler = []
 const button = (page, name) => page.getByRole('button', { name, exact: true })
 const zeit = (abstand = 0) => new Date(Date.now() + abstand).toISOString()
 
-async function sitzung(kontext, { admin = false, amTisch = false } = {}) {
+async function sitzung(kontext, { admin = false, amTisch = false, lobbyTische } = {}) {
   const spiel = {
     phase: 'verteilen', kartengeber_id: ids[1], sortier_ende: zeit(180000),
     spielstatus: { handId: '00000000-0000-4000-8000-000000000020', revision: 1, topf: 20 },
@@ -56,7 +56,9 @@ async function sitzung(kontext, { admin = false, amTisch = false } = {}) {
     if (anfrage.method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
     const antwort = (json) => route.fulfill({ json, headers })
     switch (pathname) {
-      case '/rest/v1/charwali_tische': return antwort([tisch])
+      case '/rest/v1/rpc/charwali_lobby_tische':
+        return antwort(lobbyTische?.() ?? [{ ...tisch, gruppenplatz: 1, eigener_sitz: amTisch, besetzt: amTisch ? 4 : 0,
+          reserviert: 0, vollstaendig_frei: !amTisch }])
       case '/rest/v1/charwali_sitzplaetze': return antwort(amTisch ? sitze : [])
       case '/rest/v1/charwali_spiele': return antwort(spiel)
       case '/rest/v1/charwali_spieler_karten': return antwort({ karten, sortier_entwurf: [[], [], [], []] })
@@ -105,6 +107,43 @@ async function sichtbarkeit(page, selektor) {
 }
 
 try {
+  const basis = [5, 10, 20, 50, 100].map((einsatz, i) => ({
+    ...tisch, id: `test-tisch-${i}`, tisch_nummer: i + 1, einsatz, gruppenplatz: 1,
+    besetzt: i === 0 ? 1 : 0, reserviert: 0, vollstaendig_frei: i !== 0,
+  }))
+  const zusatz = {
+    ...basis[0], id: 'test-tisch-zusatz', tisch_nummer: 6, gruppenplatz: 2,
+    besetzt: 0, vollstaendig_frei: true,
+  }
+  for (const breite of [320, 390, 844, 1440]) {
+    const layout = await browser.newContext({ viewport: { width: breite, height: 900 }, serviceWorkers: 'block' })
+    let zeilen = [...basis, zusatz]
+    const { page: lobby } = await sitzung(layout, { lobbyTische: () => zeilen })
+    const gruppen = lobby.getByRole('region', { name: /^(5|10|20|50|100) Token$/ })
+    const tischB = button(lobby, 'Tisch 1-B')
+    await tischB.waitFor()
+    assert.deepEqual(await gruppen.getByRole('heading', { level: 4 }).allTextContents(),
+      ['5 Token', '10 Token', '20 Token', '50 Token', '100 Token'])
+    const fuenf = lobby.getByRole('region', { name: '5 Token', exact: true })
+    assert.deepEqual(await fuenf.getByRole('button').allTextContents(), ['Tisch 1-A', 'Tisch 1-B'])
+    await sichtbarkeit(lobby, '.lobby-einsatzgruppe, .lobby-einsatzgruppe button, .tischbelegung')
+    const boxA = await gruppen.nth(0).boundingBox()
+    const boxB = await gruppen.nth(1).boundingBox()
+    if (breite <= 390) assert.equal(boxA.x, boxB.x)
+    if (breite === 1440) assert.ok(boxA.x < boxB.x)
+
+    if (breite === 390) {
+      zeilen = basis.map((eintrag) => ({ ...eintrag, besetzt: 0, vollstaendig_frei: true }))
+      await tischB.waitFor({ state: 'detached', timeout: 8000 })
+      zeilen = [...basis, zusatz]
+      await tischB.waitFor({ timeout: 8000 })
+    }
+    await tischB.click()
+    await lobby.getByRole('heading', { name: 'Tisch 1-B', exact: true }).waitFor()
+    await layout.close()
+  }
+  console.log('PASS fünf geordnete Einsatzgruppen, Tischwechsel und Lobby-Aktualisierung bei 320/390/844/1440 px')
+
   const kontext = await browser.newContext({ ...devices['Pixel 7'], serviceWorkers: 'block' })
   const { page, fremdeAPI } = await sitzung(kontext, { admin: true })
   await button(page, 'Administration').click()

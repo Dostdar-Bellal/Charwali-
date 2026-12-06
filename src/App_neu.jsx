@@ -15,6 +15,25 @@ import { istVierling, sortiereHand, vergleichePacks, werte } from './spielregeln
 
 const wartungsmeldung = 'Vorübergehend nicht verfügbar – Wartungsarbeiten'
 const tischEinsaetze = [5, 10, 20, 50, 100]
+function tischKennung(einsatz, platz, nummer) {
+  if (!platz) return String(nummer)
+
+  let buchstaben = ''
+  for (let rest = platz; rest > 0; rest = Math.floor((rest - 1) / 26)) {
+    buchstaben = String.fromCharCode(65 + (rest - 1) % 26) + buchstaben
+  }
+  return `${tischEinsaetze.indexOf(einsatz) + 1}-${buchstaben}`
+}
+
+function tischAuswahl(tisch) {
+  return {
+    id: tisch.id,
+    nummer: tisch.tisch_nummer,
+    einsatz: tisch.einsatz,
+    kennung: tischKennung(tisch.einsatz, tisch.gruppenplatz, tisch.tisch_nummer),
+  }
+}
+
 const sitzNamen = ['Rechter Spieler', 'Mittlerer Spieler', 'Linker Spieler', 'Du']
 const leerePacks = () => [[], [], [], []]
 const verdeckteKarten = Array.from({ length: 3 }, (_, id) => ({ id }))
@@ -25,7 +44,6 @@ const kartenIntervall = 100
 const deckGroesse = 52
 const sortierdauer = 90000
 const einladungscodeMuster = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-let lobbyKanalNummer = 0
 const belegungsText = ['Frei', '1/4', '2/4', '3/4', 'Besetzt']
 const belegungsFarbe = ['gruen', 'gruen', 'gelb', 'gelb', 'rot']
 
@@ -149,8 +167,6 @@ export default function App() {
   const [profilFehler, setProfilFehler] = useState('')
   const [hatSitz, setHatSitz] = useState(null)
   const [tische, setTische] = useState(null)
-  const [belegung, setBelegung] = useState(null)
-  const [reservierungen, setReservierungen] = useState(null)
   const [serveruhr, setServeruhr] = useState(null)
   const [uhrzeit, setUhrzeit] = useState(() => Date.now())
   const [einladungscode, setEinladungscode] = useState(() => new URLSearchParams(location.search).get(einladungParameter))
@@ -167,6 +183,9 @@ export default function App() {
   const training = Boolean(trainingsraum)
   const onlineSpiel = training ? trainingsstand.spiel : normalesSpiel
   const onlineSitzplaetze = training ? trainingsstand.sitze : normaleSitzplaetze
+  const ausgewaehlterEintrag = tische?.find(({ id }) => id === gewählterTisch?.id)
+  const gewaehlteKennung = gewählterTisch?.kennung ??
+    (ausgewaehlterEintrag ? tischAuswahl(ausgewaehlterEintrag).kennung : gewählterTisch?.nummer)
   const tischGewählt = tischId !== null || training
   const gespeicherterSortierEntwurf = useRef(null)
 
@@ -188,45 +207,30 @@ export default function App() {
       try {
         do {
           erneut = false
-          const [tabellen, plaetze, reserviert] = await Promise.all([
-            supabase.from('charwali_tische').select('id, tisch_nummer, einsatz, wartung'),
-            supabase.from('charwali_sitzplaetze').select('tisch_id, spieler_id')
-              .not('spieler_id', 'is', null),
-            supabase.rpc('charwali_tischbelegung'),
-          ])
+          const { data, error } = await supabase.rpc('charwali_lobby_tische')
           if (!aktiv) return
-          if (!reserviert.error) {
-            setReservierungen(new Map(reserviert.data.map((tisch) => [tisch.tisch_id, tisch])))
-            const zugeteilt = reserviert.data.find((tisch) => tisch.vermittelt)
-            const tisch = tabellen.data?.find(({ id }) => id === zugeteilt?.tisch_id)
-            // The RPC already checks the assigned seat in the same snapshot as the queue.
-            if (tisch && !tisch.wartung) {
-              gespeicherterTisch(benutzerId, tisch.id)
-              setGewählterTisch({ id: tisch.id, nummer: tisch.tisch_nummer, einsatz: tisch.einsatz })
-              setTischId(tisch.id)
-              setMeldung('Dir wurde ein freier Platz zugeteilt. Es wurde kein Einsatz abgezogen.')
-              return
-            }
+          if (error) {
+            setMeldung('Tische konnten nicht geladen werden: ' + error.message)
+            return
           }
-          if (!tabellen.error) setTische(tabellen.data)
-          if (tabellen.error) setMeldung('Tische konnten nicht geladen werden: ' + tabellen.error.message)
-          if (!plaetze.error) {
-            const anzahl = new Map()
-            for (const { tisch_id } of plaetze.data) {
-              anzahl.set(tisch_id, (anzahl.get(tisch_id) ?? 0) + 1)
-            }
-            setBelegung(anzahl)
-            const sitztAmTisch = plaetze.data.some(({ spieler_id }) => spieler_id === benutzerId)
-            setHatSitz(sitztAmTisch)
-            if (sitztAmTisch) setProfilEntwurf(null)
+          setTische(data)
+          const sitztAmTisch = data.some((tisch) => tisch.eigener_sitz)
+          setHatSitz(sitztAmTisch)
+          if (sitztAmTisch) setProfilEntwurf(null)
+
+          const zugeteilt = data.find((tisch) => tisch.vermittelt && !tisch.wartung)
+          if (zugeteilt) {
+            gespeicherterTisch(benutzerId, zugeteilt.id)
+            setGewählterTisch(tischAuswahl(zugeteilt))
+            setTischId(zugeteilt.id)
+            setMeldung('Dir wurde ein freier Platz zugeteilt. Es wurde kein Einsatz abgezogen.')
+            return
           }
-          if (!wiederherstellungGeprueft && !tabellen.error && !plaetze.error) {
+          if (!wiederherstellungGeprueft) {
             wiederherstellungGeprueft = true
-            const tisch = tabellen.data.find(({ id }) => id === vorherigerTisch)
-            const hatSitz = plaetze.data.some(({ tisch_id, spieler_id }) =>
-              tisch_id === vorherigerTisch && spieler_id === benutzerId)
-            if (tisch && !tisch.wartung && hatSitz) {
-              setGewählterTisch({ id: tisch.id, nummer: tisch.tisch_nummer, einsatz: tisch.einsatz })
+            const tisch = data.find(({ id, wartung, eigener_sitz }) => id === vorherigerTisch && !wartung && eigener_sitz)
+            if (tisch) {
+              setGewählterTisch(tischAuswahl(tisch))
               setTischId(tisch.id)
               return
             }
@@ -238,17 +242,16 @@ export default function App() {
       }
     }
 
-    const kanal = supabase.channel(`charwali-lobby-${++lobbyKanalNummer}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'charwali_sitzplaetze' }, laden)
-      .subscribe((verbindung) => {
-        if (verbindung === 'SUBSCRIBED') laden()
-      })
-    laden()
-    const intervall = setInterval(laden, pollIntervall)
+    const sichtbar = () => {
+      if (!document.hidden) void laden()
+    }
+    const intervall = setInterval(sichtbar, 5000)
+    document.addEventListener('visibilitychange', sichtbar)
+    void laden()
     return () => {
       aktiv = false
       clearInterval(intervall)
-      supabase.removeChannel(kanal)
+      document.removeEventListener('visibilitychange', sichtbar)
     }
   }, [benutzerId, gewählterTisch, tischId, training])
 
@@ -431,7 +434,7 @@ export default function App() {
             supabase.from('charwali_sitzplaetze').select(sitzSpalten).eq('tisch_id', id).order('platz_nummer'),
             supabase.from('charwali_spiele').select('*').eq('tisch_id', id).maybeSingle(),
             supabase.rpc('charwali_tischlaender', { p_tisch_id: id }),
-            supabase.rpc('charwali_tischbelegung'),
+            supabase.rpc('charwali_tischbelegung', { p_tisch_id: id }),
           ])
           if (!aktiv) return
           const tischInfo = reserviert.data?.find((tisch) => tisch.tisch_id === id)
@@ -867,7 +870,6 @@ const anmelden = async () => {
     }
     setGuthaben(null)
     setTische(null)
-    setBelegung(null)
     setProfil(null)
     setProfilEntwurf(null)
     setHatSitz(null)
@@ -1041,7 +1043,7 @@ const anmelden = async () => {
         : await supabase.rpc('charwali_tisch_beitreten', { p_tisch_nummer: gewählterTisch.nummer })
       const platz = data?.[0]
       if (error || !platz?.tisch_id) {
-        if (error?.message === wartungsmeldung) tischZuruecksetzen()
+        if (error?.message === wartungsmeldung || error?.code === 'P0002') tischZuruecksetzen()
         setMeldung(error?.message ?? 'Es wurde kein Sitzplatz zugewiesen.')
         return
       }
@@ -1056,7 +1058,7 @@ const anmelden = async () => {
         history.replaceState(history.state, '', url)
       }
       spieleCharwaliTon('eroeffnung')
-      setMeldung(`Du sitzt an Tisch ${gewählterTisch.nummer}, Platz ${platz.platz_nummer}.`)
+      setMeldung(`Du sitzt an Tisch ${gewaehlteKennung}, Platz ${platz.platz_nummer}.`)
     })
   }
 
@@ -1485,62 +1487,64 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
     }} />}
     <h3>Wähle deinen Spieltisch</h3>
 
-    {tischEinsaetze.map((standardEinsatz, index) => {
-      const nummer = index + 1
-      const tisch = tische?.find((eintrag) => eintrag.tisch_nummer === nummer)
-      const wartung = tisch?.wartung ?? nummer <= 2
-      const besetzt = tisch && belegung ? belegung.get(tisch.id) ?? 0 : null
-      const tischInfo = tisch && reservierungen?.get(tisch.id)
-      const reserviert = tischInfo?.reserviert ?? 0
-      const ersatzGesucht = tischInfo?.ersatz_gesucht ?? 0
-      const anzahl = besetzt == null ? null : Math.min(4, besetzt + reserviert)
-      return (
-        <div className={"lobby-tischzeile" + (ersatzGesucht ? " ersatz-gesucht" : "")} key={nummer}>
-          <button
-            type="button"
-            disabled={!benutzerId || !tisch || wartung || Boolean(profilEntwurf)}
-            aria-describedby={`tischbelegung-${nummer}`}
-            onClick={() => {
-              if (!tisch || wartung) return
-              setGewählterTisch({ id: tisch.id, nummer, einsatz: tisch.einsatz })
-              setMeldung(`Tisch ${nummer} ausgewählt. Einsatz: ${tisch.einsatz} Token.`)
-            }}
-          >
-            Tisch {nummer} – {tisch?.einsatz ?? standardEinsatz} Token
-            {wartung && <><br />{wartungsmeldung}</>}
-          </button>
-          <span id={`tischbelegung-${nummer}`}
-            className={`tischbelegung ${belegungsFarbe[anzahl] ?? ''}`}>
-            {reserviert > 0 ? `${besetzt} besetzt, ${reserviert} reserviert` : belegungsText[anzahl] ?? '–'}
-          </span>
-          {(ersatzGesucht > 0 || tischInfo?.vorgemerkt) && !wartung && (
-            <div className="ersatzaufruf">
-              {tischInfo.vorgemerkt ? (
-                <strong role="status">Für einen freien Platz vorgemerkt. Der Tisch öffnet sich bei Zuteilung automatisch.</strong>
-              ) : (
-                <>
-                  <strong>Ersatzspieler gesucht – {ersatzGesucht} {ersatzGesucht === 1 ? 'Platz' : 'Plätze'}</strong>
-                  <button type="button" disabled={beschaeftigt || hatSitz === true}
-                    onClick={() => tischAktion(async () => {
-                      const { data, error } = await supabase.rpc('charwali_ersatz_melden', { p_tisch_id: tisch.id })
-                      if (error || data?.erfolg !== true || !data.meldung_nr) {
-                        setMeldung('Ersatzmeldung konnte nicht bestätigt werden. ' + (error?.message ?? 'Bitte versuche es erneut.'))
-                        return
-                      }
-                      setReservierungen((alt) => new Map(alt).set(tisch.id, {
-                        ...(alt?.get(tisch.id) ?? tischInfo), vorgemerkt: true,
-                      }))
-                      setMeldung('')
-                    })}>
-                    Für freien Platz melden
-                  </button>
-                </>
-              )}
-            </div>
-          )}
-        </div>
-      )
-    })}
+    <div className="lobby-einsatzgruppen">
+      {tischEinsaetze.map((einsatz) => (
+        <section className="lobby-einsatzgruppe" key={einsatz} aria-labelledby={`einsatz-${einsatz}`}>
+          <h4 id={`einsatz-${einsatz}`}>{einsatz} Token</h4>
+          {tische?.filter((tisch) => tisch.einsatz === einsatz).map((tisch) => {
+            const kennung = tischKennung(einsatz, tisch.gruppenplatz, tisch.tisch_nummer)
+            const { wartung, besetzt, reserviert, ersatz_gesucht: ersatzGesucht } = tisch
+            const anzahl = Math.min(4, besetzt + reserviert)
+            const freiGesperrt = anzahl === 0 && !tisch.vollstaendig_frei
+            return (
+              <div className={"lobby-tischzeile" + (ersatzGesucht ? " ersatz-gesucht" : "")} key={tisch.id}>
+                <button
+                  type="button"
+                  disabled={!benutzerId || wartung || Boolean(profilEntwurf)}
+                  aria-describedby={`tischbelegung-${tisch.tisch_nummer}`}
+                  onClick={() => {
+                    if (wartung) return
+                    setGewählterTisch(tischAuswahl(tisch))
+                    setMeldung(`Tisch ${kennung} ausgewählt.`)
+                  }}
+                >
+                  Tisch {kennung}
+                  {wartung && <><br />{wartungsmeldung}</>}
+                </button>
+                <span id={`tischbelegung-${tisch.tisch_nummer}`}
+                  className={`tischbelegung ${freiGesperrt ? '' : belegungsFarbe[anzahl] ?? ''}`}>
+                  {reserviert > 0 ? `${besetzt} besetzt, ${reserviert} reserviert` : freiGesperrt ? 'Gesperrt' : belegungsText[anzahl] ?? '–'}
+                </span>
+                {(ersatzGesucht > 0 || tisch.vorgemerkt) && !wartung && (
+                  <div className="ersatzaufruf">
+                    {tisch.vorgemerkt ? (
+                      <strong role="status">Für einen freien Platz vorgemerkt. Der Tisch öffnet sich bei Zuteilung automatisch.</strong>
+                    ) : (
+                      <>
+                        <strong>Ersatzspieler gesucht – {ersatzGesucht} {ersatzGesucht === 1 ? 'Platz' : 'Plätze'}</strong>
+                        <button type="button" disabled={beschaeftigt || hatSitz === true}
+                          onClick={() => tischAktion(async () => {
+                            const { data, error } = await supabase.rpc('charwali_ersatz_melden', { p_tisch_id: tisch.id })
+                            if (error || data?.erfolg !== true || !data.meldung_nr) {
+                              setMeldung('Ersatzmeldung konnte nicht bestätigt werden. ' + (error?.message ?? 'Bitte versuche es erneut.'))
+                              return
+                            }
+                            setTische((alt) => alt.map((eintrag) =>
+                              eintrag.id === tisch.id ? { ...eintrag, vorgemerkt: true } : eintrag))
+                            setMeldung('')
+                          })}>
+                          Für freien Platz melden
+                        </button>
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
+            )
+          })}
+        </section>
+      ))}
+    </div>
   </>
 ) : (
   <div className="lobby-tisch">
@@ -1549,7 +1553,7 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
     {registrierterSpielername && <p>Willkommen, <Spielername>{registrierterSpielername}</Spielername></p>}
 
     <h3>
-      Tisch {gewählterTisch.nummer}
+      Tisch {gewaehlteKennung}
     </h3>
 
     <p>
@@ -1622,7 +1626,7 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
 {tischGewählt && (
   <>
     {!training && eigenerSitz >= 0 && (
-      <Tischeinladung key={tischId} tisch={gewählterTisch}
+      <Tischeinladung key={tischId} tisch={{ ...gewählterTisch, kennung: gewaehlteKennung }}
         gesperrt={phase !== 'bereit' || sitze.every((platz) => platz.spieler_id)}
         freiePlaetze={Math.max(0, sitze.filter((platz) => !platz.spieler_id).length - tischReserviert)} />
     )}

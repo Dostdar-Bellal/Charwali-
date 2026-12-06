@@ -68,7 +68,8 @@ async function spieler(nummer, geraet) {
   return { id, page, anmelden, rpc }
 }
 async function normalBeitreten(page, tisch, einsatz) {
-  await klick(page, `Tisch ${tisch} – ${einsatz} Token`)
+  await page.getByRole('region', { name: `${einsatz} Token`, exact: true })
+    .getByRole('button', { name: `Tisch ${tisch}-A`, exact: true }).click()
   await klick(page, 'Spiel betreten')
 }
 async function einladen(page, anzahl) {

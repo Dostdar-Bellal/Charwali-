@@ -181,7 +181,7 @@ try {
   }
 
   for (const { page, id } of spieler) {
-    await klick(page, 'Tisch 3 – 20 Token')
+    await klick(page, 'Tisch 3-A')
     await klick(page, 'Spiel betreten')
     await page.locator('.tisch').waitFor()
     assert.equal(await button(page, 'Profil bearbeiten').count(), 0)

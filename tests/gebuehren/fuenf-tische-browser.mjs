@@ -140,7 +140,7 @@ async function spieleTisch([nummer, einsatz, gebuehrGesamt], start) {
   for (let sitz = 1; sitz <= 4; sitz++) {
     const person = await spielerAnmelden(nummer, sitz)
     personen.push(person)
-    await klick(person.page, `Tisch ${nummer} – ${einsatz} Token`)
+    await klick(person.page, `Tisch ${nummer}-A`)
     await klick(person.page, 'Spiel betreten')
     await klick(person.page, 'Bereit')
   }

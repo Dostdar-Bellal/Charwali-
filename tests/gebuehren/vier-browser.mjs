@@ -159,11 +159,11 @@ async function platzBesetzen(index) {
   await page.getByPlaceholder('E-Mail').fill(email)
   await page.getByPlaceholder('Passwort').fill(password)
   await klick(page, 'Anmelden')
-  await page.getByRole('button', { name: /Tisch 1 –/ }).waitFor()
+  await page.getByRole('button', { name: /Tisch 1-A/ }).waitFor()
   for (const tisch of [1, 2]) {
-    assert.ok(await page.getByRole('button', { name: new RegExp(`Tisch ${tisch} –`) }).isDisabled())
+    assert.ok(await page.getByRole('button', { name: new RegExp(`Tisch ${tisch}-A`) }).isDisabled())
   }
-  await klick(page, 'Tisch 3 – 20 Token')
+  await klick(page, 'Tisch 3-A')
   assert.equal(await page.getByText(/Spielgebühr/).count(), 0)
   await klick(page, 'Spiel betreten')
   await klick(page, 'Bereit')

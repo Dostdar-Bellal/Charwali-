@@ -94,7 +94,8 @@ async function spieler(nummer, geraet, name = `Fristentest ${nummer} ${suffix}`,
   return { id, page, context, anmelden, rpc }
 }
 async function normalBeitreten(page, tisch, einsatz) {
-  await klick(page, `Tisch ${tisch} – ${einsatz} Token`)
+  await page.getByRole('region', { name: `${einsatz} Token`, exact: true })
+    .getByRole('button', { name: `Tisch ${tisch}-A`, exact: true }).click()
   await klick(page, 'Spiel betreten')
 }
 async function einladen(page, anzahl) {
@@ -165,7 +166,7 @@ try {
     spieler(0, undefined, `بازیکن ${suffix}`), spieler(1), spieler(2), spieler(3, devices['iPhone 13']), spieler(4, undefined, undefined, true),
   ])
   await host.anmelden()
-  await klick(host.page, 'Tisch 1 – 5 Token')
+  await klick(host.page, 'Tisch 1-A')
   const willkommen = host.page.locator('.lobby-tisch').getByText('Willkommen,', { exact: false })
   await willkommen.getByText(`بازیکن ${suffix}`, { exact: true }).waitFor()
   await klick(host.page, 'Spiel betreten')

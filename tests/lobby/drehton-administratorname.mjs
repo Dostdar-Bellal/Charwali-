@@ -58,6 +58,7 @@ try {
       case '/rest/v1/charwali_lobby_anzeigen':
       case '/rest/v1/charwali_tische':
       case '/rest/v1/charwali_sitzplaetze':
+      case '/rest/v1/rpc/charwali_lobby_tische':
       case '/rest/v1/rpc/charwali_tischbelegung':
         return antwort([])
       case '/rest/v1/charwali_profile':

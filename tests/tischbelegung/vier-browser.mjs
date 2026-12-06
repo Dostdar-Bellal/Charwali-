@@ -26,7 +26,8 @@ const browser = await chromium.launch({
 })
 const klick = (page, name) => page.getByRole('button', { name, exact: true }).click()
 const beitreten = async (page, nummer, einsatz) => {
-  await klick(page, `Tisch ${nummer} – ${einsatz} Token`)
+  await page.getByRole('region', { name: `${einsatz} Token`, exact: true })
+    .getByRole('button', { name: `Tisch ${nummer}-A`, exact: true }).click()
   await klick(page, 'Spiel betreten')
   await page.getByText('Warte auf Mitspieler', { exact: true })
     .or(page.getByText('Der Spieltisch ist bereit', { exact: true }))
@@ -74,25 +75,7 @@ try {
   const spieler = await Promise.all([1, 2, 3, 4].map(spielerAnmelden))
   const lobby = await spieler[0].context.newPage()
   await lobby.setViewportSize({ width: 360, height: 780 })
-  // In der Beobachterseite muss jede Änderung auch ohne Polling erscheinen.
-  await lobby.addInitScript(() => {
-    const setIntervalOriginal = window.setInterval
-    window.setInterval = (callback, delay, ...args) =>
-      setIntervalOriginal(callback, delay === 2500 ? 86400000 : delay, ...args)
-  })
-  const abonnement = new Promise((resolve) => {
-    lobby.on('websocket', (socket) => {
-      if (!socket.url().includes('/realtime/v1/')) return
-      socket.on('framereceived', ({ payload }) => {
-        if (String(payload).includes('postgres_changes') && String(payload).includes('phx_reply')) resolve()
-      })
-    })
-  })
   await spieler[0].anmelden(lobby)
-  await Promise.race([abonnement, new Promise((_, reject) => {
-    const timer = setTimeout(() => reject(new Error('Realtime-Abonnement fehlt')), 10000)
-    timer.unref()
-  })])
   assert.equal(await lobby.getByRole('heading', { name: 'CHARWALI SPIELEHALLE' })
     .evaluate((el) => getComputedStyle(el).color), 'rgb(245, 212, 119)')
 

@@ -136,9 +136,18 @@ begin
     perform public.charwali_ersatz_melden(t2);
     assert false,'Neue Ersatzmeldung nach Fristablauf angenommen';
   exception when raise_exception then assert sqlerrm like '%Vormerkfrist%'; end;
-  update public.charwali_spiele set spielstatus=jsonb_set(spielstatus,'{topf}','0') where tisch_id=t2;
+  update public.charwali_spiele set spielstatus=jsonb_set(
+    jsonb_set(spielstatus,'{topf}','0'),array['rueckmeldungen',pg_temp.konto(6)::text],
+    to_jsonb(clock_timestamp()+interval '1 minute')) where tisch_id=t2;
   perform set_config('request.jwt.claim.sub','',true);
   perform public.charwali_fristen_abarbeiten();
+  assert (select spieler_id=pg_temp.konto(22) and not bereit
+    from public.charwali_sitzplaetze where tisch_id=t2 and platz_nummer=1);
+  assert (select spieler_id=pg_temp.konto(6)
+    from public.charwali_sitzplaetze where tisch_id=t2 and platz_nummer=2);
+  update public.charwali_spiele set spielstatus=jsonb_set(
+    spielstatus,array['rueckmeldungen',pg_temp.konto(6)::text],
+    to_jsonb(clock_timestamp()-interval '1 second')) where tisch_id=t2;
   perform public.charwali_fristen_abarbeiten();
   assert (select array_agg(spieler_id order by platz_nummer) from public.charwali_sitzplaetze where tisch_id=t2)
     = array[pg_temp.konto(22),pg_temp.konto(23),pg_temp.konto(7),pg_temp.konto(8)];
@@ -146,7 +155,8 @@ begin
   assert (select count(*)=4 from public.spielstaende where id in (pg_temp.konto(22),pg_temp.konto(23),pg_temp.konto(5),pg_temp.konto(6))
     and spielstand->>'token'='200');
   assert (select count(*)=2 from public.charwali_ersatzwarteliste where hand_id=pg_temp.konto(102) and status='vermittelt');
-  assert (select count(*)=0 from public.charwali_sitzplaetze where tisch_id=t2 and bereit);
+  assert (select array_agg(spieler_id order by platz_nummer)=array[pg_temp.konto(22),pg_temp.konto(23)]
+    from public.charwali_sitzplaetze where tisch_id=t2 and bereit);
   perform pg_temp.als_konto(22);
   begin
     perform public.charwali_tisch_beitreten(3);

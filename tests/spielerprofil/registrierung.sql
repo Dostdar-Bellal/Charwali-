@@ -8,9 +8,10 @@ select id,n from public.charwali_tische cross join generate_series(1,4) n;
 create function public.charwali_test_neues_konto() returns trigger
 language plpgsql security definer set search_path = pg_catalog, public as $$
 begin
-  insert into public.charwali_profile(id,spieler_name)
-    values (new.id,new.raw_user_meta_data->>'spieler_name');
-  insert into public.spielstaende values (new.id,'{"token":200,"bestehend":true}',now());
+  if new.raw_user_meta_data->>'spieler_name' is not null then
+    insert into public.charwali_profile(id,spieler_name)
+      values (new.id,new.raw_user_meta_data->>'spieler_name');
+  end if;
   return new;
 end
 $$;

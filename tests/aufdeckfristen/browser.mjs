@@ -34,19 +34,10 @@ async function warte(test, beschreibung, zeit = 20000) {
   throw new Error('Zeitlimit: ' + beschreibung)
 }
 
-async function spieler(nummer, geraet, name = `Fristentest ${nummer} ${suffix}`) {
+async function spieler(nummer, geraet, name = `Fristentest ${nummer} ${suffix}`, registrieren = false) {
   const email = `${randomUUID()}@example.com`
   const password = randomUUID()
-  const response = await fetch(new URL('/auth/v1/admin/users', api), {
-    method: 'POST',
-    headers: { authorization: `Bearer ${admin}`, apikey: admin, 'content-type': 'application/json' },
-    body: JSON.stringify({ email, password, role: 'authenticated', email_confirm: true }),
-  })
-  assert.ok(response.ok)
-  const { id } = await response.json()
-  assert.match(id, /^[0-9a-f-]{36}$/)
-  sql(`insert into charwali_profile(id,spieler_name) values ('${id}','${name}');
-    insert into spielstaende values ('${id}','{"token":200}',now())`)
+  let id
   const context = await (geraet && safari ? safari : browser).newContext(geraet)
   await context.addInitScript(() => {
     window.aufdeckfrequenzen = []
@@ -62,6 +53,28 @@ async function spieler(nummer, geraet, name = `Fristentest ${nummer} ${suffix}`)
     }
   })
   const page = await context.newPage()
+  if (registrieren) {
+    await page.goto(app.href)
+    await page.getByPlaceholder('Spielername').fill(name)
+    await page.getByPlaceholder('E-Mail').fill(email)
+    await page.getByPlaceholder('Passwort').fill(password)
+    await klick(page, 'Registrieren')
+    id = await warte(() => sql(`select id from auth.users where email='${email}'`), 'Konto registriert')
+    assert.equal(sql(`select spielstand from spielstaende where id='${id}'`), '{"token": 200}')
+    assert.equal(sql(`select count(*) from charwali_sitzplaetze where spieler_id='${id}'`), '0')
+  } else {
+    const response = await fetch(new URL('/auth/v1/admin/users', api), {
+      method: 'POST',
+      headers: { authorization: `Bearer ${admin}`, apikey: admin, 'content-type': 'application/json' },
+      body: JSON.stringify({ email, password, role: 'authenticated', email_confirm: true }),
+    })
+    assert.ok(response.ok)
+    const konto = await response.json()
+    id = konto.id
+    assert.match(id, /^[0-9a-f-]{36}$/)
+    sql(`insert into charwali_profile(id,spieler_name) values ('${id}','${name}');
+      insert into spielstaende values ('${id}','{"token":200}',now())`)
+  }
   const anmelden = async (url = app.href, seite = page) => {
     await seite.goto(url)
     await seite.getByPlaceholder('E-Mail').fill(email)
@@ -149,7 +162,7 @@ const scheduler = setInterval(() => {
 
 try {
   const [host, gast1, gast2, gast3, ersatz] = await Promise.all([
-    spieler(0, undefined, `بازیکن ${suffix}`), spieler(1), spieler(2), spieler(3, devices['iPhone 13']), spieler(4),
+    spieler(0, undefined, `بازیکن ${suffix}`), spieler(1), spieler(2), spieler(3, devices['iPhone 13']), spieler(4, undefined, undefined, true),
   ])
   await host.anmelden()
   await klick(host.page, 'Tisch 1 – 5 Token')
@@ -158,7 +171,7 @@ try {
   await klick(host.page, 'Spiel betreten')
 
   const einladung = await einladen(host.page, 1)
-  await Promise.all([gast1.anmelden(einladung.link), gast2.anmelden(), gast3.anmelden(), ersatz.anmelden()])
+  await Promise.all([gast1.anmelden(einladung.link), gast2.anmelden(), gast3.anmelden()])
   await klick(gast1.page, 'Spiel betreten')
   await normalBeitreten(gast2.page, 1, 5)
   await normalBeitreten(gast3.page, 1, 5)
@@ -222,6 +235,8 @@ try {
   await ersatz.page.getByText('Dein Profilfoto wurde gespeichert.', { exact: true }).waitFor()
   const foto = sql(`select profilfoto from charwali_profile where id='${ersatz.id}'`)
   assert.match(foto, /^data:image\/jpeg;base64,/)
+  const ersatzSpielstand = () => sql(`select to_jsonb(g) from spielstaende g where id='${ersatz.id}'`)
+  const spielstandVorLogin = ersatzSpielstand()
   const zweitesGeraet = await browser.newContext(devices['iPhone 13'])
   try {
     const seite = await zweitesGeraet.newPage()
@@ -233,6 +248,7 @@ try {
   } finally {
     await zweitesGeraet.close()
   }
+  assert.equal(ersatzSpielstand(), spielstandVorLogin)
   const andereKonten = [host, gast1, gast2, gast3].map(({ id }) => `'${id}'`).join(',')
   assert.equal(sql(`select count(*) from charwali_profile where id in (${andereKonten}) and profilfoto is not null`), '0')
   console.log('Profilfoto nach erneuter Anmeldung in eigenständigem mobilen Browserprofil geladen')
@@ -241,6 +257,8 @@ try {
   const ersatzHand = testhand(3, { [host.id]: 3 })
   const guthabenErsatz = () => Number(sql(`select spielstand->>'token' from spielstaende where id='${ersatz.id}'`))
   const vorher = guthabenErsatz()
+  assert.equal(vorher, 200)
+  assert.equal(sql(`select count(*) from charwali_sitzplaetze where spieler_id='${ersatz.id}'`), '0')
   await host.page.getByRole('timer', { name: /Rückmeldefrist/ }).waitFor({ timeout: 25000 })
   const rueckmeldefrist = Date.parse(stand().spielstatus.rueckmeldungen[host.id])
   assert.ok(rueckmeldefrist - Date.now() > 54000)
@@ -274,7 +292,9 @@ try {
   console.log('Fünf Sitzungen: Meldung gespeichert, 60 Sekunden abgelaufen, Ersatz am selben Sitz, Tisch automatisch offen')
 
   const neueBesetzung = [ersatz, gast1, gast2, gast3]
-  await Promise.all(neueBesetzung.map(({ page }) => klick(page, 'Bereit')))
+  assert.equal(sql(`select bereit from charwali_sitzplaetze where spieler_id='${ersatz.id}'`), 't')
+  await ersatz.page.getByRole('button', { name: 'Nicht mehr bereit', exact: true }).first().waitFor()
+  await Promise.all(nachfolgendeSpieler.map(({ page }) => klick(page, 'Bereit')))
   assert.equal(guthabenErsatz(), vorher)
   const geber = neueBesetzung.find(({ id }) => id === stand().kartengeber_id)
   assert.ok(geber)

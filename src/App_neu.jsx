@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import './App.css'
 import kartentonUrl from './assets/spielkarte.mp3'
 import Installation from './Installation.jsx'
+import { PasswortVergessen } from './PasswortWiederherstellung.jsx'
 import LobbyExtras from './LobbyExtras.jsx'
 import Tischkommunikation from './Tischkommunikation.jsx'
 import useTischkommunikation from './useTischkommunikation.js'
@@ -1394,6 +1395,7 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
         <button type="button" onClick={anmelden} disabled={authLaden}>
           Anmelden
         </button>
+        <PasswortVergessen anmeldeEmail={email} />
 
       </section>
     )}

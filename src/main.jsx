@@ -2,11 +2,20 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App_neu.jsx'
+import { NeuesPasswort } from './PasswortWiederherstellung.jsx'
+import { istPasswortWiederherstellung } from './supabaseClient.js'
 
+
+const url = new URL(window.location.href)
+const tokenHash = istPasswortWiederherstellung ? new URLSearchParams(url.hash.slice(1)).get('token_hash') : null
+if (istPasswortWiederherstellung && url.hash) {
+  url.hash = ''
+  window.history.replaceState(window.history.state, '', url.href)
+}
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
-    <App />
+    {istPasswortWiederherstellung ? <NeuesPasswort tokenHash={tokenHash} /> : <App />}
   </StrictMode>,
 )
 

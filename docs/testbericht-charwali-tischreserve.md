@@ -1,33 +1,35 @@
-# CHARWALI · Testbericht zur automatischen Tischreserve
+# CHARWALI · Testbericht zur Korrektur der Tischreserve
 
-- **Datum** 6. Dezember 2026
-- **Entwicklungszweig** `codex/charwali-tischfreigabe`
-- **Ausgangscommit** `a54b27c81dba167a298186abad462c042e3c20cf`
+6. Dezember 2026 · Zweig `codex/charwali-tischfreigabe` · Ausgangscommit `1f66167`
 
 | Prüfung | Ergebnis |
 | --- | --- |
-| Reserve in allen fünf Einsatzstufen | Nach dem Upgrade und nach jeder Beitrittsserie gab es bei 5, 10, 20, 50 und 100 Token jeweils einen vollständig freien, aktiven Tisch. Zusätzliche Tische erhielten vier freie Sitzplätze und eine eindeutige Kennung. |
-| Gleichzeitige Tischbeitritte und Tischanlage | Zwei Serien mit jeweils 20 parallelen authentifizierten Beitritten bestanden. Je vier Konten belegten pro Tisch die Plätze 1 bis 4 genau einmal. Pro Einsatzstufe kam je Serie genau ein neuer Tisch hinzu. Zwei parallele Beitritte an verschiedenen freien Tischen derselben Stufe reaktivierten genau eine Reserve. Ein Konto konnte sich bei konkurrierenden Anfragen nur an einen Tisch setzen. |
-| Transaktionsabbruch | Ein zurückgerollter Beitritt hinterließ weder einen belegten Platz noch einen reaktivierten Tisch. |
-| 15-Minuten-Grenze | Kurz vor 15 Minuten blieb der Zusatzbestand aktiv. Nach Ablauf deaktivierte der Worker zusätzliche freie Tische. Einen anderweitig gesperrten Tisch übersprang er und prüfte ihn beim nächsten Lauf erneut. Die letzte freie Reserve blieb aktiv. |
-| Wiedernutzung | Ein deaktivierter Tisch verschwand aus der Lobby und wies einen Beitritt aus einer veralteten Ansicht zurück. Die Reaktivierung verwendete dieselbe UUID, Tischnummer und Gruppenkennung. |
-| Schutz laufender Vorgänge | Die Tischpflege ließ die vollständigen Spielstände, Sitze, Einladungen und Ersatzwartelisten unverändert. Ein laufendes Spiel und ein Tisch mit Ersatzwarteliste blieben auch bei leerer Sitzliste aktiv. Die bestehende Einladung konnte nach der Tischpflege eingelöst werden. Die SQL-Regressionen für Einladungen, Spielgebühren, Training, Aufdeckfristen und Anzeigen bestanden. |
-| Konten, Guthaben und Gebühren | Vollständiger Zeilenvergleich vor und nach Migration sowie nach Beitritten und Tischpflege. Auth-Konten, Profile, Guthaben einschließlich eines Nullguthabens mit zusätzlichen JSON-Feldern und das Gebührenjournal blieben identisch. |
-| Server und Datenvolumen | Die Beitrittsserien dauerten im letzten lokalen Lauf einschließlich Sitzungsaufbau 89 bzw. 146 ms. 20 parallele Lobbyabrufe bei 100 zusätzlichen aktiven und 1.000 inaktiven Tischen dauerten zusammen 82 ms. Die Antworten enthielten ausschließlich aktive Tische. |
-| Lobby auf PC und Handy | Chromium bei 320, 390, 844 und 1440 CSS-Pixeln. Fünf geordnete Einsatzgruppen, Auswahl von Tisch 1-B, Entfernen und Wiederanzeigen per Lobby-Aktualisierung sowie Seitenbreite ohne horizontales Abschneiden geprüft. Die Veröffentlichungsregression prüfte zusätzlich die Spielfläche im Hoch- und Querformat, Anzeigen und PWA. Die Browserregression für Anzeigenamen, Infovideo und Glücksrad bestand ebenfalls. |
-| Build und Lint | Produktionsbuild erfolgreich. Vite meldet weiterhin den JavaScript-Chunk über 500 kB. Oxlint meldet 69 Warnungen und keine Fehler. |
-
-## Verhalten im Betrieb
-
-- PostgreSQL serialisiert die Reserveanlage je Einsatzstufe und verwendet die bestehenden Sperren für Tisch und Konto. Die Tischpflege überspringt gesperrte Tische. Partielle Indizes unterstützen die Auswahl aktiver und inaktiver Tische, die Kontoprüfung sowie die Suche nach offenen Ersatzmeldungen.
-- Der Worker läuft mit `pg_cron` einmal pro Minute. Die Frist beginnt, sobald die vollständige Leere erfasst wurde. Der erste Lauf nach 15 Minuten kann einen überzähligen Tisch ausblenden. Bei konkurrierenden Vorgängen kann sich die Deaktivierung verschieben.
-- Im Vordergrund ruft die Lobby alle fünf Sekunden einen gemeinsamen Datenbank-Snapshot ab. Beim Wechsel in den Vordergrund lädt sie sofort neu. Tischvorschauen fragen die Belegung nur für den ausgewählten Tisch ab. Die Lobby überträgt keine fremden Konto-IDs.
-- Für die spätere Freigabe gehört die Migration `202612060003_charwali_tischreserve.sql` vor den dazugehörigen Frontend-Build. Im Zielsystem ist der Zeitplan `charwali-tischreserve` in `cron.job` zu prüfen.
+| Fehler mit der ursprünglichen Beschränkung | Mit `CHECK (((tisch_nummer >= 1) AND (tisch_nummer <= 5)))` und einer laufenden Partie am einzigen 5-Token-Tisch bricht die alte Migration beim Anlegen von Tisch 6 mit SQLSTATE `23514` und `charwali_tische_tisch_nummer_check` ab. Dieselbe Ausgangslage wurde mit der korrigierten Migration erfolgreich migriert. Tisch 6 hat vier freie Sitze und einen eigenen Spielzustand. Für jede Einsatzstufe steht danach ein freier Tisch zur Verfügung. |
+| Positive und eindeutige Tischnummern | Werte größer als 5 sind zulässig. PostgreSQL wies 0 und −1 mit `23514`, NULL mit `23502` und eine doppelte Tischnummer mit `23505` zurück. Die Tests decken die Weiterverwendung eines vorhandenen eindeutigen Indexes und seine Anlage bei fehlender Eindeutigkeit ab. |
+| Reserven je Einsatzstufe | Für 5, 10, 20, 50 und 100 Token erzeugten zwei Serien mit je 20 parallelen authentifizierten Beitritten jeweils genau einen zusätzlichen Tisch pro Stufe. Die vier Plätze je Tisch wurden je einmal belegt. Ein Konto erhielt bei konkurrierenden Beitritten insgesamt nur einen Sitz. |
+| Deaktivierung und Reaktivierung | In jeder der fünf Stufen blendete der Worker nach 15 Minuten zusätzliche freie Tische aus. Inaktive Tische wiesen Beitritte zurück. Bei Belegung der letzten freien Reserve erschien der erste inaktive Tisch unter derselben UUID, Tischnummer und Gruppenkennung wieder in der Lobby. Die Gesamtzahl der gespeicherten Tische blieb konstant. Vor Ablauf der Frist blieb der Zusatzbestand aktiv. Der Worker übersprang einen gesperrten Tisch. Ein abgebrochener Beitritt ließ Sitz und Reserve unverändert. Zwei gleichzeitige Beitritte an verschiedenen Tischen derselben Stufe reaktivierten genau eine Reserve. |
+| Konten, Guthaben, Gebühren und laufende Spiele | Der synthetische Ausgangsbestand umfasste 7 Konten mit 1.045 Token, darunter Saida mit 100 Token, sowie 56 Gebührenbuchungen über 87 Token. Zeilenvergleiche vor und nach der Migration bestätigten identische Auth-Konten, Profile, Spielstände, Gebührenbuchungen und vorhandene Spiel-, Sitz-, Karten- und Abschlussdaten. UUIDs, Nummern, Einsätze und Wartungsstatus der ursprünglichen Tische stimmten ebenfalls überein. Im zweiten Szenario ließ die Tischpflege laufendes Spiel, besetzte Sitze, Einladungen und Ersatzwarteliste unverändert. Die Einladung ließ sich anschließend einlösen. |
+| Prüfung weiterer Tischgrenzen | In den versionierten SQL-Beschränkungen, Funktionen und Laufzeitkomponenten wurde eine weitere wirksame Fünf-Tische-Grenze in `charwali_administration(integer)` gefunden. Die korrigierte Migration ersetzt diese Funktion. Ein Test prüft die Buchung und Einnahmensumme für den bereits inaktiven Tisch 6. Die früheren Funktionsdefinitionen bleiben Teil der Migrationshistorie. Die aktive Lobby gruppiert dynamisch nach fünf Einsatzstufen und rendert sämtliche gelieferten Tische. Die Administrationsansicht rendert sämtliche gelieferten Tischzeilen. Die gezielte Wartung der Tische 1 und 2 und die Belegung mit vier Spielern sind unabhängig von der Anzahl verfügbarer Tische. |
+| SQL-Regressionen und Lobbyabfragen | Die Datenbanktests für Veröffentlichung, Tischfunktionen, Gebührenabrechnung, Training und Aufdeckfristen bestanden. Bei 20 parallelen Lobbyabfragen mit 100 zusätzlichen aktiven und 1.000 inaktiven Tischen enthielten die Antworten ausschließlich aktive Tische. |
+| Browser, Build und Lint | Chromium zeigte Tisch 1-B bei 320, 390, 844 und 1440 CSS-Pixeln ohne horizontales Abschneiden. Der Browsertest prüfte Auswahl, Ausblenden und Wiederanzeigen sowie Tisch 6 in der Gebührenübersicht. Der Produktionsbuild bestand mit der Vite-Warnung zur Chunkgröße. Oxlint meldete 69 Warnungen und keine Fehler. |
 
 ## Testumgebung und Wiederholung
 
-1. In einer isolierten PostgreSQL-Instanz mit `pg` für Node.js den Test `CHARWALI_TEST_PG=postgresql://agent@127.0.0.1:55440/postgres node tests/tischreserve/datenbank.mjs` ausführen. Er erstellt und entfernt eine eigene Testdatenbank. Die lokalen Läufe verwendeten PostgreSQL 16.16 mit dem Basisschema und synthetischen Konten.
-2. Mit `VITE_SUPABASE_URL=http://127.0.0.1:54321 VITE_SUPABASE_PUBLISHABLE_KEY=lokaler-test npm run build` bauen und `npm run preview -- --host 127.0.0.1` starten. Mit verfügbarem `playwright-core` und Chromium `CHARWALI_TEST_API=http://127.0.0.1:54321 node tests/veroeffentlichung/browser.mjs` ausführen. Mit denselben Einstellungen lässt sich auch `tests/lobby/drehton-administratorname.mjs` ausführen.
-3. Der lokale SQL-Test führt den Worker direkt aus und setzt Testzeitstempel für die Fristprüfung. Die tatsächliche Ausführung durch `pg_cron` im Supabase-Zielsystem, die Mehrbrowser-Tests gegen einen durchgehenden Supabase-Stack und Produktionslast bleiben offen. Die Browserläufe verwenden simulierte HTTP-Antworten und Viewport-Profile. Die lokalen Laufzeiten sind Messwerte der Testumgebung.
+Die Datenbanktests liefen mit PostgreSQL 16.16 auf dem Basisschema des Repositorys und allen Vorgängermigrationen. Beide Läufe setzen vor dem Upgrade ausdrücklich die ursprüngliche CHECK-Beschränkung. Der Test legt je Aufruf eine temporäre Datenbank an und entfernt sie anschließend. `pg` für Node.js muss auflösbar sein.
 
-Die Umsetzung und Tests liefen lokal. Es gab keinen Merge, kein Deployment und keinen Zugriff auf die Online-Datenbank.
+```sh
+export CHARWALI_TEST_PG=postgresql://postgres@127.0.0.1:55440/postgres
+node tests/tischreserve/datenbank.mjs --laufendes-spiel
+node tests/tischreserve/datenbank.mjs
+```
+
+Der Worker wurde direkt aufgerufen. Zum Test der Frist wurden die Zeitstempel im Testbestand gesetzt. Der minutengenaue Lauf durch `pg_cron` wurde im Supabase-Zielsystem nicht geprüft. Die Browsertests verwendeten einen lokalen Produktionsbuild mit simulierten Supabase-HTTP-Antworten.
+
+```sh
+VITE_SUPABASE_URL=http://127.0.0.1:54321 VITE_SUPABASE_PUBLISHABLE_KEY=lokaler-test npm run build
+npm run preview -- --host 127.0.0.1
+# In einem zweiten Terminal, mit verfügbarem playwright-core und Chromium
+CHARWALI_TEST_API=http://127.0.0.1:54321 node tests/veroeffentlichung/browser.mjs
+```
+
+Die Bestandsprüfung verwendete ausschließlich synthetische Daten mit den angegebenen Eckwerten. Die persönliche lokale Supabase-Datenbank und die Online-Datenbank wurden nicht verwendet. Es gab keinen Merge mit `main` und kein Deployment.

@@ -1,10 +1,28 @@
 begin;
 
--- Die bisherige Tischnummer bleibt der technische Schlüssel der RPCs.
+-- Die Tischnummer bleibt der technische Schlüssel der RPCs.
+-- Ältere Installationen erlauben nur die fünf ursprünglichen Tischnummern.
 alter table public.charwali_tische
+  drop constraint if exists charwali_tische_tisch_nummer_check,
+  alter column tisch_nummer set not null,
+  add constraint charwali_tische_tisch_nummer_check check (tisch_nummer > 0),
   add column gruppenplatz integer,
   add column automatisch_inaktiv boolean not null default false,
   add column frei_seit timestamptz;
+
+-- Einen bestehenden eindeutigen Index weiterverwenden.
+do $$
+begin
+  if not exists (
+    select from pg_index i
+    join pg_attribute a on a.attrelid=i.indrelid and a.attnum=i.indkey[0]
+    where i.indrelid='public.charwali_tische'::regclass and a.attname='tisch_nummer'
+      and i.indisunique and i.indisvalid and i.indnkeyatts=1 and i.indpred is null
+  ) then
+    alter table public.charwali_tische add unique (tisch_nummer);
+  end if;
+end
+$$;
 
 with nummeriert as (
   select id, row_number() over (partition by einsatz order by tisch_nummer, id)::integer as platz
@@ -231,6 +249,57 @@ $$;
 
 revoke all on function public.charwali_lobby_tische() from public, anon;
 grant execute on function public.charwali_lobby_tische() to authenticated;
+
+-- Auch die Gebührenübersicht muss zusätzliche und inaktive Tische erfassen.
+create or replace function public.charwali_administration(p_seite integer default 0)
+returns jsonb language plpgsql stable security definer
+set search_path = pg_catalog, pg_temp
+as $$
+declare
+  berlin timestamp := now() at time zone 'Europe/Berlin';
+begin
+  if not public.charwali_ist_administrator() then
+    raise exception 'Administratorberechtigung erforderlich.' using errcode='42501';
+  end if;
+  if p_seite is null or p_seite < 0 then
+    raise exception 'Ungültige Seite.' using errcode='22023';
+  end if;
+
+  return (
+    with summen as (
+      select grouping(tisch_id) as gesamt, tisch_id, count(*) as buchungen,
+        jsonb_build_object(
+          'heute', coalesce(sum(gebuehr) filter (where gebucht_am >= date_trunc('day',berlin) at time zone 'Europe/Berlin'),0),
+          'woche', coalesce(sum(gebuehr) filter (where gebucht_am >= date_trunc('week',berlin) at time zone 'Europe/Berlin'),0),
+          'monat', coalesce(sum(gebuehr) filter (where gebucht_am >= date_trunc('month',berlin) at time zone 'Europe/Berlin'),0),
+          'jahr', coalesce(sum(gebuehr) filter (where gebucht_am >= date_trunc('year',berlin) at time zone 'Europe/Berlin'),0),
+          'gesamt', coalesce(sum(gebuehr),0)
+        ) as einnahmen
+      from public.charwali_gebuehrenbuchungen
+      group by grouping sets ((), (tisch_id))
+    ), abschluesse as (
+      select tisch_id,count(*) as spiele from public.charwali_spielabschluesse group by tisch_id
+    ), seite as (
+      select b.hand_id,b.runde,t.tisch_nummer,b.brutto,b.gebuehr,b.netto,b.gebucht_am,b.grund
+      from public.charwali_gebuehrenbuchungen b
+      left join public.charwali_tische t on t.id=b.tisch_id
+      order by b.gebucht_am desc,b.hand_id desc,b.runde desc
+      limit 25 offset (p_seite::bigint*25)
+    )
+    select jsonb_build_object(
+      'einnahmen',s.einnahmen,'buchungenAnzahl',s.buchungen,
+      'spiele',(select coalesce(sum(spiele),0) from abschluesse),
+      'tische',(select coalesce(jsonb_agg(jsonb_build_object(
+        'nummer',t.tisch_nummer,'einnahmen',x.einnahmen,'spiele',coalesce(a.spiele,0)
+      ) order by t.tisch_nummer),'[]') from public.charwali_tische t
+        left join summen x on x.gesamt=0 and x.tisch_id=t.id
+        left join abschluesse a on a.tisch_id=t.id),
+      'buchungen',(select coalesce(jsonb_agg(to_jsonb(seite)
+        order by gebucht_am desc,hand_id desc,runde desc),'[]') from seite)
+    ) from summen s where s.gesamt=1
+  );
+end
+$$;
 
 select public.charwali_tischreserve_pflegen();
 do $$

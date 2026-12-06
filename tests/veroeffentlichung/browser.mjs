@@ -70,7 +70,10 @@ async function sitzung(kontext, { admin = false, amTisch = false, lobbyTische } 
       case '/rest/v1/rpc/charwali_tischlaender': return antwort([])
       case '/rest/v1/rpc/charwali_ist_administrator': return antwort(admin)
       case '/rest/v1/rpc/charwali_administration':
-        return antwort({ tische: [], einnahmen: {}, spiele: 0, buchungenAnzahl: 0, buchungen: [] })
+        return antwort({
+          tische: Array.from({ length: 6 }, (_, i) => ({ nummer: i + 1, einnahmen: { gesamt: i }, spiele: 0 })),
+          einnahmen: { gesamt: 15 }, spiele: 0, buchungenAnzahl: 0, buchungen: [],
+        })
       case '/rest/v1/rpc/charwali_infovideo_status': return antwort({ abschnitt: 0, gewinn: null })
       case '/rest/v1/rpc/charwali_spiel_aktion':
         aktionen.push(anfrage.postDataJSON().p_aktion)
@@ -147,6 +150,10 @@ try {
   const kontext = await browser.newContext({ ...devices['Pixel 7'], serviceWorkers: 'block' })
   const { page, fremdeAPI } = await sitzung(kontext, { admin: true })
   await button(page, 'Administration').click()
+  const einnahmen = page.getByRole('region', { name: 'Einnahmen je Tisch' })
+  await einnahmen.getByRole('rowheader', { name: 'Tisch 6', exact: true }).waitFor()
+  assert.equal(await einnahmen.getByRole('rowheader').count(), 7)
+  console.log('PASS Gebührenübersicht zeigt Tisch 6')
   await page.getByText('Bezahlte Werbepartner verwalten').click()
   await page.getByLabel('Name des Werbepartners').fill('Testpartner')
   await page.getByLabel('HTTPS-Adresse der Medien-Datei').fill('https://example.com/anzeige.svg')

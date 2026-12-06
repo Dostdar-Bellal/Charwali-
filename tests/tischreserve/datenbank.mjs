@@ -15,9 +15,10 @@ const connect = async (url = datenbankUrl) => {
   await verbindung.connect()
   return verbindung
 }
+const laufendesSpiel = process.argv.includes('--laufendes-spiel')
 const admin = await connect(server)
 let db
-try {
+testlauf: try {
   await admin.query(`create database ${datenbank}`)
   db = await connect()
   const sql = async (abfrage, argumente) => (await db.query(abfrage, argumente)).rows
@@ -46,18 +47,54 @@ try {
   }
 
   await sql(`
+    alter table charwali_tische add constraint charwali_tische_tisch_nummer_check
+      check (((tisch_nummer >= 1) and (tisch_nummer <= 5)));
     insert into charwali_tische(tisch_nummer,einsatz)
       select n,e from unnest(array[5,10,20,50,100]) with ordinality as x(e,n);
     insert into charwali_sitzplaetze(tisch_id,platz_nummer)
       select id,n from charwali_tische cross join generate_series(1,4) n;
   `)
-  const konto = Array.from({ length: 64 }, () => randomUUID())
+  await assert.rejects(sql('insert into charwali_tische(tisch_nummer,einsatz) values (6,5)'),
+    { code: '23514', constraint: 'charwali_tische_tisch_nummer_check' })
+  const konto = Array.from({ length: laufendesSpiel ? 7 : 64 }, () => randomUUID())
   await sql('insert into auth.users select unnest($1::uuid[])', [konto])
   await sql(`insert into charwali_profile(id,spieler_name)
     select id,'Testspieler '||n from unnest($1::uuid[]) with ordinality as x(id,n)`, [konto])
-  await sql(`update spielstaende set spielstand='{"token":0,"altstand":true}' where id=$1`, [konto[63]])
-  await sql(`insert into charwali_gebuehrenbuchungen(hand_id,runde,tisch_id,gewinner_id,brutto,gebuehr)
-    select gen_random_uuid(),1,id,$1,20,1 from charwali_tische where tisch_nummer=1`, [konto[63]])
+  if (laufendesSpiel) {
+    await sql('alter table charwali_tische drop constraint charwali_tische_tisch_nummer_key')
+    await sql(`update charwali_profile set spieler_name='Saida' where id=$1`, [konto[0]])
+    await sql(`update spielstaende s set spielstand=jsonb_build_object('token',x.token,'altstand',true)
+      from unnest($1::uuid[], array[100,100,100,100,100,145,400]) x(id,token) where s.id=x.id`, [konto])
+    await sql(`update charwali_sitzplaetze s set spieler_id=$1,spieler_name='Saida',status='besetzt',bereit=true
+      from charwali_tische t where s.tisch_id=t.id and t.tisch_nummer=1 and s.platz_nummer=1`, [konto[0]])
+    await sql(`
+      insert into charwali_spiele(tisch_id,phase,aktuelle_runde,spielstatus)
+        select id,'runde',2,jsonb_build_object('handId',gen_random_uuid(),'topf',20,'revision',7)
+        from charwali_tische where tisch_nummer=1
+    `)
+    await sql(`insert into charwali_spieler_karten(tisch_id,spieler_id,karten)
+      select id,$1,'[{"id":"testkarte"}]' from charwali_tische where tisch_nummer=1`, [konto[0]])
+    await sql(`
+      insert into charwali_gebuehrenbuchungen(hand_id,runde,tisch_id,gewinner_id,brutto,gebuehr)
+        select gen_random_uuid(),1,id,$1,20*gebuehr,gebuehr
+        from charwali_tische cross join generate_series(1,56) n
+        cross join lateral (select case when n<=31 then 2 else 1 end as gebuehr) x where tisch_nummer=1
+    `, [konto[0]])
+    await sql('insert into charwali_administratoren values ($1)', [konto[0]])
+    assert.deepEqual((await sql(`select
+      (select count(*)::int from auth.users) as konten,
+      (select count(*)::int from spielstaende) as guthaben,
+      (select sum((spielstand->>'token')::int)::int from spielstaende) as token,
+      (select (s.spielstand->>'token')::int from spielstaende s join charwali_profile p using(id)
+        where p.spieler_name='Saida') as saida,
+      (select count(*)::int from charwali_gebuehrenbuchungen) as buchungen,
+      (select sum(gebuehr)::int from charwali_gebuehrenbuchungen) as gebuehren`))[0],
+    { konten: 7, guthaben: 7, token: 1045, saida: 100, buchungen: 56, gebuehren: 87 })
+  } else {
+    await sql(`update spielstaende set spielstand='{"token":0,"altstand":true}' where id=$1`, [konto[63]])
+    await sql(`insert into charwali_gebuehrenbuchungen(hand_id,runde,tisch_id,gewinner_id,brutto,gebuehr)
+      select gen_random_uuid(),1,id,$1,20,1 from charwali_tische where tisch_nummer=1`, [konto[63]])
+  }
 
   const snapshot = async (...tabellen) => {
     const bestand = {}
@@ -67,9 +104,47 @@ try {
     return bestand
   }
   const kontodaten = ['auth.users', 'charwali_profile', 'spielstaende', 'charwali_gebuehrenbuchungen']
-  const bestand = await snapshot(...kontodaten, 'charwali_spiele', 'charwali_sitzplaetze')
+  const spielDaten = ['charwali_spiele', 'charwali_sitzplaetze', 'charwali_spieler_karten', 'charwali_spielabschluesse']
+  const bestand = await snapshot(...kontodaten, ...spielDaten)
+  const alteTische = await sql('select id,tisch_nummer,einsatz,wartung from charwali_tische order by tisch_nummer')
   await ausDatei('supabase/migrations/' + reserveMigration)
-  assert.deepEqual(await snapshot(...kontodaten, 'charwali_spiele', 'charwali_sitzplaetze'), bestand)
+  assert.deepEqual(await sql('select id,tisch_nummer,einsatz,wartung from charwali_tische where tisch_nummer<=5 order by tisch_nummer'), alteTische)
+  for (const [nummer, code] of [[0, '23514'], [-1, '23514'], [null, '23502'], [1, '23505']]) {
+    await assert.rejects(sql('insert into charwali_tische(tisch_nummer,einsatz) values ($1,5)', [nummer]), { code })
+  }
+  const [{ indizes }] = await sql(`select count(*)::int as indizes from pg_index
+    where indrelid='public.charwali_tische'::regclass and indisunique and indnkeyatts=1
+      and indkey[0]=(select attnum from pg_attribute where attrelid='public.charwali_tische'::regclass
+        and attname='tisch_nummer')`)
+  assert.equal(indizes, 1)
+  const nachMigration = await snapshot(...kontodaten, ...spielDaten)
+  if (laufendesSpiel) {
+    const [reserve] = await sql('select id,tisch_nummer,einsatz from charwali_tische where tisch_nummer>5')
+    assert.equal(reserve.tisch_nummer, 6)
+    assert.equal(reserve.einsatz, 5)
+    assert.equal(nachMigration.charwali_spiele.filter(({ zeile }) => zeile.tisch_id === reserve.id).length, 1)
+    assert.equal(nachMigration.charwali_sitzplaetze.filter(({ zeile }) => zeile.tisch_id === reserve.id).length, 4)
+    for (const tabelle of ['charwali_spiele', 'charwali_sitzplaetze']) {
+      nachMigration[tabelle] = nachMigration[tabelle].filter(({ zeile }) => zeile.tisch_id !== reserve.id)
+    }
+    assert.deepEqual(nachMigration, bestand)
+    const stufen = await sql(`select einsatz from charwali_tische where not wartung and not automatisch_inaktiv
+      and charwali_tisch_vollstaendig_frei(id,clock_timestamp()) order by einsatz`)
+    assert.deepEqual(stufen.map(({ einsatz }) => einsatz), [5, 10, 20, 50, 100])
+    await sql(`insert into charwali_gebuehrenbuchungen(hand_id,runde,tisch_id,gewinner_id,brutto,gebuehr)
+      values (gen_random_uuid(),1,$1,$2,60,3)`, [reserve.id, konto[0]])
+    await sql('update charwali_tische set automatisch_inaktiv=true where id=$1', [reserve.id])
+    await sql("select set_config('request.jwt.claim.sub',$1,false)", [konto[0]])
+    await sql('set role authenticated')
+    const [{ bericht }] = await sql('select charwali_administration() as bericht')
+    assert.equal(bericht.einnahmen.gesamt, 90)
+    assert.equal(bericht.buchungenAnzahl, 57)
+    assert.equal(bericht.tische.find(({ nummer }) => nummer === 6).einnahmen.gesamt, 3)
+    assert.ok(bericht.buchungen.some((b) => b.tisch_nummer === 6 && b.gebuehr === 3))
+    console.log('PASS Altbeschränkung, Tisch 6 beim Upgrade, laufendes Spiel, 7 Konten / 1045 Token / 56 Buchungen / 87 Token; Administration für Tisch 6')
+    break testlauf
+  }
+  assert.deepEqual(nachMigration, bestand)
   for (const test of [
     'tests/veroeffentlichung/datenbank.sql', 'tests/tischfunktionen/datenbank.sql',
     'tests/gebuehren/abrechnung.sql', 'tests/training/datenbank.sql', 'tests/aufdeckfristen/datenbank.sql',
@@ -215,6 +290,35 @@ try {
 
   assert.deepEqual(await snapshot(...kontodaten), Object.fromEntries(kontodaten.map((t) => [t, bestand[t]])))
   console.log('PASS 15-Minuten-Grenze, parallele Zeilensperre, Sichtbarkeit und Reaktivierung unter derselben ID')
+
+  // Nach den Schutzprüfungen sämtliche synthetischen Blocker für den Lebenszyklustest entfernen.
+  await sql(`
+    delete from charwali_tischeinladungen;
+    delete from charwali_ersatzwarteliste;
+    update charwali_spiele set phase='bereit',spielstatus='{"topf":0,"revision":0}';
+    update charwali_sitzplaetze set spieler_id=null,spieler_name=null,status='frei',bereit=false,zuletzt_aktiv=null;
+    update charwali_tische set frei_seit=clock_timestamp()-interval '16 minutes';
+    select charwali_tischreserve_pflegen();
+  `)
+  const nachDeaktivierung = await tische()
+  assert.deepEqual((await lobby()).map(({ gruppenplatz }) => gruppenplatz), [1, 1, 1, 1, 1])
+  for (const [i, { einsatz }] of soll.entries()) {
+    const [basisTisch, zusatz, weiterer] = nachDeaktivierung.filter((t) => t.einsatz === einsatz)
+    assert.equal(basisTisch.automatisch_inaktiv, false)
+    assert.equal(zusatz.automatisch_inaktiv, true)
+    assert.equal(weiterer.automatisch_inaktiv, true)
+    await assert.rejects(beitreten(konto[50 + i], zusatz.tisch_nummer), { code: 'P0002' })
+    await beitreten(konto[50 + i], basisTisch.tisch_nummer)
+    const sichtbare = (await lobby()).filter((t) => t.einsatz === einsatz)
+    assert.equal(sichtbare.length, 2)
+    assert.ok(sichtbare.some((t) => t.id === zusatz.id && t.gruppenplatz === zusatz.gruppenplatz &&
+      t.tisch_nummer === zusatz.tisch_nummer && t.vollstaendig_frei))
+    assert.ok(!sichtbare.some((t) => t.id === weiterer.id))
+  }
+  assert.equal((await tische()).length, nachDeaktivierung.length)
+  assert.deepEqual(await frei(), soll)
+  assert.deepEqual(await snapshot(...kontodaten), Object.fromEntries(kontodaten.map((t) => [t, bestand[t]])))
+  console.log('PASS Deaktivierung und Reaktivierung unter derselben ID in allen fünf Einsatzstufen')
 
   const anzahlAktiv = (await lobby()).length
   await sql(`

@@ -7,7 +7,7 @@ set role anon;
 do $$
 begin
   assert not has_function_privilege('public.charwali_infovideo_drehen()', 'execute');
-  assert not has_function_privilege('public.charwali_infovideo_fortschritt(integer)', 'execute');
+  assert not has_function_privilege('public.charwali_infovideo_fortschritt_45s(integer)', 'execute');
 end
 $$;
 
@@ -17,11 +17,12 @@ do $$
 declare
   abschnitt integer;
 begin
+  assert not has_function_privilege('public.charwali_infovideo_fortschritt(integer)', 'execute');
   assert not has_table_privilege('public.charwali_infovideo', 'select,insert,update,delete');
-  assert public.charwali_infovideo_fortschritt(4) = 0;
-  assert public.charwali_infovideo_fortschritt(0) = 0;
-  assert public.charwali_infovideo_fortschritt(1) = 0;
-  assert public.charwali_infovideo_fortschritt(2) = 0;
+  assert public.charwali_infovideo_fortschritt_45s(4) = 0;
+  assert public.charwali_infovideo_fortschritt_45s(0) = 0;
+  assert public.charwali_infovideo_fortschritt_45s(1) = 0;
+  assert public.charwali_infovideo_fortschritt_45s(2) = 0;
   begin
     perform public.charwali_infovideo_drehen();
     raise exception 'Video-Dreh wurde zu früh gewährt';
@@ -29,12 +30,13 @@ begin
   end;
 
   for abschnitt in 1..4 loop
-    perform pg_sleep(3.76);
+    perform pg_sleep(11.02);
     if abschnitt = 4 then
+      assert public.charwali_infovideo_fortschritt_45s(abschnitt) = 3;
       perform pg_sleep(1);
     end if;
-    assert public.charwali_infovideo_fortschritt(abschnitt) = abschnitt;
-    assert public.charwali_infovideo_fortschritt(abschnitt) = abschnitt;
+    assert public.charwali_infovideo_fortschritt_45s(abschnitt) = abschnitt;
+    assert public.charwali_infovideo_fortschritt_45s(abschnitt) = abschnitt;
   end loop;
   assert public.charwali_infovideo_status() = '{"abschnitt":4,"gewinn":null}';
   assert public.charwali_gluecksrad_status()->'werbedrehAktiv' = 'false';
@@ -45,7 +47,7 @@ set request.jwt.claim.sub = '00000000-0000-4000-8000-000000000004';
 do $$
 begin
   assert public.charwali_infovideo_status() = '{"abschnitt":0,"gewinn":null}';
-  assert public.charwali_infovideo_fortschritt(4) = 0;
+  assert public.charwali_infovideo_fortschritt_45s(4) = 0;
   begin
     perform public.charwali_infovideo_drehen();
     raise exception 'Video-Dreh eines fremden Kontos wurde gewährt';

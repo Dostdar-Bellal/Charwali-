@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { supabase } from './supabaseClient.js'
 
-const videodauer = 16
+const videodauer = 45
 const abschnitte = 4
 
 function wiedergegebenBis(video) {
@@ -35,6 +35,7 @@ function Informationsvideo({ bonusVerbraucht, bonusOffen, bonusOeffnen, videoWie
 
     async function pruefen() {
       if (laedt || !fortschritt || fortschritt.abschnitt === abschnitte
+          || Math.abs(medium.duration - videodauer) > 0.05 || !Number.isFinite(medium.duration)
           || (medium.paused && !medium.ended)) return
 
       // played enthält die tatsächlich wiedergegebenen Bereiche. Ein Sprung
@@ -46,7 +47,7 @@ function Informationsvideo({ bonusVerbraucht, bonusOffen, bonusOeffnen, videoWie
           || (naechster === abschnitte && !medium.ended))) return
 
       laedt = true
-      const { data, error } = await supabase.rpc('charwali_infovideo_fortschritt', { p_abschnitt: abschnitt })
+      const { data, error } = await supabase.rpc('charwali_infovideo_fortschritt_45s', { p_abschnitt: abschnitt })
       laedt = false
       if (!aktiv) return
       setFehler(Boolean(error))
@@ -58,13 +59,13 @@ function Informationsvideo({ bonusVerbraucht, bonusOffen, bonusOeffnen, videoWie
       }
     }
 
-    medium.addEventListener('play', pruefen)
+    medium.addEventListener('playing', pruefen)
     medium.addEventListener('ended', pruefen)
     const timer = setInterval(pruefen, 750)
     return () => {
       aktiv = false
       clearInterval(timer)
-      medium.removeEventListener('play', pruefen)
+      medium.removeEventListener('playing', pruefen)
       medium.removeEventListener('ended', pruefen)
     }
   }, [ladeversuch])
@@ -77,7 +78,7 @@ function Informationsvideo({ bonusVerbraucht, bonusOffen, bonusOeffnen, videoWie
       <h4>CHARWALI-Informationsvideo</h4>
       <p>Sieh das Video vollständig an und erhalte einmalig einen zusätzlichen Glücksraddreh.</p>
       <video ref={video} className="charwali-infovideo" controls playsInline preload="metadata"
-        poster={import.meta.env.BASE_URL + 'charwali-infovideo-poster.jpg'}
+        poster={import.meta.env.BASE_URL + 'charwali-infovideo-45s-poster.jpg'}
         aria-label="CHARWALI-Informationsvideo"
         onPlay={() => { setVideoabschluss(null); videoWiedergabe?.(true) }}
         onPause={() => videoWiedergabe?.(false)}
@@ -88,17 +89,17 @@ function Informationsvideo({ bonusVerbraucht, bonusOffen, bonusOeffnen, videoWie
         onRateChange={(event) => {
           if (event.currentTarget.playbackRate !== 1) event.currentTarget.playbackRate = 1
         }}>
-        <source src={import.meta.env.BASE_URL + 'charwali-infovideo.mp4'} type="video/mp4" />
+        <source src={import.meta.env.BASE_URL + 'charwali-infovideo-45s.mp4'} type="video/mp4" />
         Dein Browser kann das Video nicht abspielen.
       </video>
-      <p>Im Video wird noch die frühere Wartezeit von 24 Stunden genannt. Jetzt gelten 12 Stunden.</p>
       <details>
         <summary>Videotext</summary>
         <ol>
-          <li>Willkommen bei CHARWALI. In der Lobby findest du deine Spieltische und dein Guthaben.</li>
-          <li>Wähle einen freien Platz und melde dich am Tisch spielbereit.</li>
-          <li>Beim täglichen Glücksrad kannst du alle 24 Stunden kostenlos Token gewinnen.</li>
-          <li>Nach diesem Video wartet einmalig ein zusätzlicher Glücksraddreh auf dich.</li>
+          <li>Spiele weltweit mit anderen. Registriere dich kostenlos und erhalte 100 Start-Token.</li>
+          <li>Wähle in der Spielehalle einen Tisch mit 5, 10, 20, 50 oder 100 Token Einsatz.</li>
+          <li>Du erhältst 13 Karten. Sortiere deine Hand und spiele mit vier Spielern über vier Runden.</li>
+          <li>Das Glücksrad kannst du alle zwölf Stunden kostenlos drehen.</li>
+          <li>Dein Spiel. Deine Strategie. Dein Glück.</li>
         </ol>
       </details>
       {fehler && <div role="alert">

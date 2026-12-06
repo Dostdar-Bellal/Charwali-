@@ -55,6 +55,7 @@ try {
       case '/auth/v1/logout':
         return route.fulfill({ status: 204 })
       case '/rest/v1/charwali_anzeigen':
+      case '/rest/v1/rpc/charwali_feedback_admin':
       case '/rest/v1/charwali_lobby_anzeigen':
       case '/rest/v1/charwali_tische':
       case '/rest/v1/charwali_sitzplaetze':
@@ -70,7 +71,7 @@ try {
           ? (videoFortschritt.get(konto.id)?.gewinn ?? 0) : buchung ? 220 : 200 } })
       case '/rest/v1/rpc/charwali_infovideo_status':
         return antwort(videoFortschritt.get(konto.id) ?? { abschnitt: 0, gewinn: null })
-      case '/rest/v1/rpc/charwali_infovideo_fortschritt': {
+      case '/rest/v1/rpc/charwali_infovideo_fortschritt_45s': {
         const { p_abschnitt: abschnitt } = anfrage.postDataJSON()
         const vorher = videoFortschritt.get(konto.id) ?? { abschnitt: 0, gewinn: null }
         const fortschritt = abschnitt === vorher.abschnitt + 1 ? abschnitt : vorher.abschnitt
@@ -261,7 +262,7 @@ try {
   assert.equal(await button('Werbevideo ansehen · 10 Token').isDisabled(), true)
   assert.equal(await button('Werbevideo und Glücksrad').isDisabled(), true)
   await warten('Alle 12 Stunden ist ein kostenloser Dreh möglich.')
-  await warten('Im Video wird noch die frühere Wartezeit von 24 Stunden genannt. Jetzt gelten 12 Stunden.')
+  await warten('Videotext')
   await warten('10 Token nach bestätigter Wiedergabe · 15 Minuten Wartezeit')
   await warten('Zusätzlicher Glücksraddreh nach bestätigter Wiedergabe · 30 Minuten Wartezeit')
   async function youtubeOeffnen(name, ziel) {
@@ -280,9 +281,9 @@ try {
 
   const video = seite.getByLabel('CHARWALI-Informationsvideo', { exact: true })
   await seite.waitForFunction(() => document.querySelector('video').readyState >= 1)
-  assert.equal(await video.evaluate((medium) => medium.duration), 16)
+  assert.equal(await video.evaluate((medium) => medium.duration), 45)
   await video.evaluate(async (medium) => {
-    medium.currentTime = 15.5
+    medium.currentTime = 44.5
     await medium.play()
   })
   await seite.waitForFunction(() => document.querySelector('video').ended)
@@ -293,7 +294,7 @@ try {
     medium.currentTime = 0
     await medium.play()
   })
-  await button('Zusätzlichen Dreh einlösen').waitFor({ timeout: 25000 })
+  await button('Zusätzlichen Dreh einlösen').waitFor({ timeout: 55000 })
   assert.deepEqual(videoAbschnitte.filter(Boolean), [1, 2, 3, 4])
   assert.equal(videoDrehungen, 0)
   await seite.reload()

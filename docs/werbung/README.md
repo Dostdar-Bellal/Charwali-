@@ -1,18 +1,12 @@
-# CHARWALI · Werbevideos
+# CHARWALI · Videos
 
-**CHARWALI – Dein Spiel. Deine Strategie. Dein Glück.**
+| Datei | Format | Verwendung |
+| --- | --- | --- |
+| [Informationsvideo](../../public/charwali-infovideo-45s.mp4) | 45 s · 1920 × 1080 · 30 fps | Informationsvideo in der Spielehalle |
+| [Werbespot](charwali-werbespot-15s.mp4) | 15 s · 1080 × 1920 · 30 fps | Für TikTok, Instagram, YouTube Shorts und WhatsApp |
 
-| Datei | Format | Einsatz | Musik |
-| --- | --- | --- | --- |
-| [Werbespot](charwali-werbespot-15s.mp4) | 15 s · 1080 × 1920 · 30 fps | TikTok, Instagram, WhatsApp und YouTube Shorts | Originale elektronische Instrumentalmusik im EDM-Stil |
-| [Informationsvideo](charwali-informationsvideo-45s.mp4) | 45 s · 1920 × 1080 · 30 fps | Querformat | Originaler Pop-Instrumentaltrack mit synthetisch erzeugter Sitar-Klangfarbe |
+Beide MP4-Dateien verwenden H.264 und AAC. Sie zeigen das offizielle Logo und die CHARWALI-Spieloberfläche aus einer lokalen Aufnahme mit synthetischen Konten. Die Musik wurde instrumental synthetisiert. Das Informationsvideo kombiniert eine sitarähnliche Klangfarbe mit einem Pop-Arrangement. Der Werbespot verwendet einen EDM-Track.
 
-Beide MP4-Dateien verwenden H.264 und AAC. Die Clips verwenden eigene gezeichnete Motive, deutsche Texteinblendungen und eigens komponierte, synthetisch erzeugte Musik ohne Fremdaufnahmen oder Samples. Die Bildsprache und das Branding ordnen CHARWALI keiner Nationalität zu. Die Texteinblendungen verwenden die frei lizenzierte Schrift DejaVu.
+Das Informationsvideo erläutert die kostenlose Registrierung mit 100 Start-Token, die fünf Einsatzstufen, die Verteilung und Sortierung der 13 Karten, die vier Spielrunden und das kostenlose Glücksrad im Zwölf-Stunden-Takt.
 
-Das Informationsvideo erklärt Registrierung, Startguthaben, Einsatzstufen, Kartenspiel, Training und das alle 12 Stunden kostenlose Glücksrad. Die Texttafeln bleiben auch ohne Ton verständlich.
-
-Zum erneuten Rendern werden Python, Pillow, NumPy, DejaVu und FFmpeg mit libx264 benötigt.
-
-```sh
-python3 docs/werbung/werbespots.py docs/werbung
-```
+`werbespots.py` enthält den ursprünglichen Entwurf der Videos und den Generator für die verwendeten Tonspuren.

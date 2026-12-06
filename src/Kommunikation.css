@@ -1,0 +1,60 @@
+.kommunikation {
+  margin-block: 1rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.kommunikation form,
+.kommunikation form label {
+  display: grid;
+  gap: .5rem;
+}
+
+.kommunikation form {
+  max-width: 38rem;
+  margin-block: .75rem;
+}
+
+.kommunikation input,
+.kommunikation select,
+.kommunikation textarea {
+  min-width: 0;
+  max-width: 100%;
+  font: inherit;
+}
+
+.kommunikation textarea {
+  min-height: 7rem;
+  resize: vertical;
+}
+
+.kommunikation-aktionen {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .4rem;
+  margin-block: .5rem;
+}
+
+.kommunikation-verlauf {
+  max-height: 15rem;
+  overflow-y: auto;
+  list-style: none;
+  padding: 0;
+  text-align: start;
+}
+
+.kommunikation-verlauf li {
+  padding: .5rem;
+  border-block-end: 1px solid currentColor;
+}
+
+.kommunikation-verlauf p,
+.kommunikation td {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.tisch-smiley {
+  display: inline-block;
+  margin-inline-start: .25em;
+}

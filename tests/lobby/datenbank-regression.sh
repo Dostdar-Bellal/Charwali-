@@ -35,6 +35,8 @@ done
 sql < tests/spielerprofil/bestandskonto-nachher.sql
 echo 'PostgreSQL: Bestandskonto, Guthaben und Administratorrechte nach Profilmigration und Umbenennung erhalten'
 sql < tests/lobby/wartezeiten.sql
+sql < tests/kommunikation/datenbank.sql
+echo "PostgreSQL: Tischkommunikation, Sitzwechsel, Spam-Schutz, Administration und Guthaben geprüft"
 sql < tests/gebuehren/abrechnung.sql
 sql <<'SQL'
 begin;

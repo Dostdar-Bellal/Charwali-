@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { supabase } from './supabaseClient.js'
 import LobbyAnzeigen, { AnzeigenVerwaltung } from './LobbyAnzeigen.jsx'
 import KostenloseToken from './KostenloseToken.jsx'
+import { FeedbackAdministration, LobbyFeedback } from './LobbyFeedback.jsx'
 import './LobbyExtras.css'
 
 const zeitraeume = [
@@ -320,11 +321,15 @@ export default function LobbyExtras({ videoWiedergabe, anzeigenWiedergabe, benut
         Du hast 0 Token. <a href="#kostenlose-token">Kostenlose Token verdienen</a>
       </p>}
       <div className="lobby-extra-aktionen">
+        <button type="button" onClick={() => setOffen(offen === 'feedback' ? null : 'feedback')}
+          aria-expanded={offen === 'feedback'}>Lob, Kritik und Vorschläge</button>
         {admin && <button type="button" onClick={() => setOffen('admin')}
           aria-expanded={offen === 'admin'}>Administration</button>}
       </div>
+      {offen === 'feedback' && <LobbyFeedback />}
       {admin && offen === 'admin' && <>
         <Administration benutzerId={benutzerId} schliessen={() => setOffen(null)} />
+        <FeedbackAdministration />
         <AnzeigenVerwaltung nachSpeichern={() => setAnzeigenVersion((version) => version + 1)} />
       </>}
       <LobbyAnzeigen version={anzeigenVersion} videoWiedergabe={anzeigenWiedergabe} />

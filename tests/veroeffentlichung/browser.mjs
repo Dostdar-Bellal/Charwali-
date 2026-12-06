@@ -25,13 +25,15 @@ const appFehler = []
 const button = (page, name) => page.getByRole('button', { name, exact: true })
 const zeit = (abstand = 0) => new Date(Date.now() + abstand).toISOString()
 
-async function sitzung(kontext, { admin = false, amTisch = false, lobbyTische } = {}) {
+async function sitzung(kontext, { admin = false, amTisch = false, lobbyTische, mitKommunikation = false } = {}) {
   const spiel = {
-    phase: 'verteilen', kartengeber_id: ids[1], sortier_ende: zeit(180000),
+    phase: mitKommunikation ? 'bereit' : 'verteilen', kartengeber_id: ids[1], sortier_ende: zeit(180000),
     spielstatus: { handId: '00000000-0000-4000-8000-000000000020', revision: 1, topf: 20 },
   }
   let anzeigen = []
   const aktionen = []
+  const kommunikation = []
+  let feedbackStatus = 'offen'
   const fremdeAPI = []
   const user = { id: ids[0], email: 'lokal@example.com', aud: 'authenticated', user_metadata: {} }
   await kontext.addInitScript(({ user, amTisch, tischId }) => {
@@ -68,6 +70,25 @@ async function sitzung(kontext, { admin = false, amTisch = false, lobbyTische } 
       case '/rest/v1/rpc/charwali_tischbelegung': return antwort([{ tisch_id: tisch.id, serverzeit: zeit() }])
       case '/rest/v1/rpc/charwali_tisch_vorschau_aktualisieren': return antwort(null)
       case '/rest/v1/rpc/charwali_tischlaender': return antwort([])
+      case '/rest/v1/rpc/charwali_tischkommunikation_lesen':
+        return antwort({ offen: spiel.phase === 'bereit', serverzeit: zeit(), nachrichten: kommunikation })
+      case '/rest/v1/rpc/charwali_tischkommunikation_senden': {
+        const { p_art, p_nachricht } = anfrage.postDataJSON()
+        const i = p_art === 'smiley' ? 1 : 0
+        kommunikation.push({ id: String(kommunikation.length+1), spieler_id: ids[i], spieler_name: namen[i],
+          land_code: 'AF', art: p_art, nachricht: p_nachricht, erstellt_am: zeit() })
+        return antwort(null)
+      }
+      case '/rest/v1/rpc/charwali_tischkommunikation_melden':
+      case '/rest/v1/rpc/charwali_feedback_senden':
+        aktionen.push(anfrage.postDataJSON())
+        return antwort(null)
+      case '/rest/v1/rpc/charwali_feedback_admin':
+        return antwort([{ id: '1', erstellt_am: zeit(), spieler_name: namen[1], kategorie: 'vorschlag',
+          nachricht: 'پیشنهاد', status: feedbackStatus }])
+      case '/rest/v1/rpc/charwali_feedback_status':
+        feedbackStatus = anfrage.postDataJSON().p_status
+        return antwort(null)
       case '/rest/v1/rpc/charwali_ist_administrator': return antwort(admin)
       case '/rest/v1/rpc/charwali_administration':
         return antwort({
@@ -146,6 +167,57 @@ try {
     await layout.close()
   }
   console.log('PASS fünf geordnete Einsatzgruppen, Tischwechsel und Lobby-Aktualisierung bei 320/390/844/1440 px')
+
+  const chatKontext = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' })
+  const { page: chat, spiel: chatSpiel, aktionen: chatAktionen } = await sitzung(chatKontext, {
+    amTisch: true, mitKommunikation: true,
+  })
+  await button(chat, 'Tischchat').click()
+  const tischchat = chat.getByRole('region', { name: 'Tischkommunikation' })
+  await tischchat.getByRole('textbox', { name: 'Nachricht', exact: true }).fill('سلام، خوش آمدید! مرحبًا')
+  await button(chat, 'Senden').click()
+  await tischchat.getByText('سلام، خوش آمدید! مرحبًا', { exact: true }).waitFor()
+  assert.equal(await tischchat.getByText('سلام، خوش آمدید! مرحبًا', { exact: true }).getAttribute('dir'), 'auto')
+  await tischchat.getByText('Afghanistan', { exact: true }).waitFor()
+  const spielfeld = await chat.locator('.tisch').boundingBox()
+  assert.ok((await tischchat.boundingBox()).y >= spielfeld.y + spielfeld.height - 1)
+  await button(chat, 'Daumen hoch').click()
+  await chat.locator('.spieler h3 .tisch-smiley').waitFor()
+  await chat.locator('.spieler h3 .tisch-smiley').waitFor({ state: 'detached', timeout: 5000 })
+  await tischchat.getByRole('button', { name: /MaximilianAlexanderTestspieler stummschalten/ }).click()
+  assert.equal(await tischchat.getByRole('list', { name: 'Nachrichten' }).getByText('👍', { exact: true }).count(), 0)
+  await tischchat.getByRole('button', { name: /MaximilianAlexanderTestspieler wieder anzeigen/ }).click()
+  await tischchat.getByRole('list', { name: 'Nachrichten' }).getByText('👍', { exact: true }).waitFor()
+  await tischchat.getByRole('button', { name: 'Melden', exact: true }).click()
+  await button(chat, 'Meldung senden').click()
+  await tischchat.getByText('Die Nachricht wurde der Administration gemeldet.').waitFor()
+  assert.equal(chatAktionen[0].p_nachricht, '2')
+  await button(chat, 'Tischchat').click()
+  assert.equal(await tischchat.getByRole('textbox', { name: 'Nachricht', exact: true }).isVisible(), false)
+  chatSpiel.phase = 'runde'
+  await button(chat, 'Tischchat').click()
+  await tischchat.getByText('Chat und Smileys sind zwischen den Händen verfügbar.').waitFor()
+  assert.equal(await button(chat, 'Daumen hoch').count(), 0)
+  await chatKontext.close()
+  console.log('PASS Tischchat, Unicode, Flagge, Smiley mit Ablauf, Stummschalten, Melden und Spielsperre')
+
+  const feedbackKontext = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' })
+  const { page: feedback, aktionen: feedbackAktionen } = await sitzung(feedbackKontext, { admin: true })
+  assert.equal(await button(feedback, 'Tischchat').count(), 0)
+  await button(feedback, 'Lob, Kritik und Vorschläge').click()
+  await feedback.getByLabel('Kategorie').selectOption('vorschlag')
+  await feedback.getByLabel('Nachricht').fill('پیشنهاد')
+  await button(feedback, 'Nachricht senden').click()
+  await feedback.getByText('Deine Nachricht wurde an die Administration gesendet.').waitFor()
+  assert.deepEqual(feedbackAktionen, [{ p_kategorie: 'vorschlag', p_nachricht: 'پیشنهاد' }])
+  await button(feedback, 'Administration').click()
+  await feedback.getByRole('cell', { name: 'پیشنهاد', exact: true }).waitFor()
+  const bearbeiten = feedback.getByLabel('Bearbeitungsstatus für Rückmeldung 1')
+  await bearbeiten.selectOption('erledigt')
+  await feedback.getByText('Status gespeichert.').waitFor()
+  assert.equal(await bearbeiten.inputValue(), 'erledigt')
+  await feedbackKontext.close()
+  console.log('PASS privates Lobby-Feedback und Bearbeitungsstatus')
 
   const kontext = await browser.newContext({ ...devices['Pixel 7'], serviceWorkers: 'block' })
   const { page, fremdeAPI } = await sitzung(kontext, { admin: true })

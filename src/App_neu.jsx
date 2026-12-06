@@ -3,6 +3,8 @@ import './App.css'
 import kartentonUrl from './assets/spielkarte.mp3'
 import Installation from './Installation.jsx'
 import { PasswortVergessen } from './PasswortWiederherstellung.jsx'
+import { RechtLinks } from './Rechtstexte.jsx'
+import { nutzungsbedingungenVersion, rechtslink } from './rechtstexte.js'
 import LobbyExtras from './LobbyExtras.jsx'
 import Tischkommunikation from './Tischkommunikation.jsx'
 import useTischkommunikation from './useTischkommunikation.js'
@@ -163,7 +165,6 @@ export default function App() {
   const [anmeldeName, setAnmeldeName] = useState('')
   const [benutzer, setBenutzer] = useState(null)
   const [videoLaeuft, setVideoLaeuft] = useState(false)
-  const [anzeigeLaeuft, setAnzeigeLaeuft] = useState(false)
   const [packZiel, setPackZiel] = useState(null)
   const [profil, setProfil] = useState(null)
   const [profilEntwurf, setProfilEntwurf] = useState(null)
@@ -770,6 +771,7 @@ async function spielerFotoAendern(event) {
   })
 }
 const [authLaden, setAuthLaden] = useState(false)
+const [bedingungenAkzeptiert, setBedingungenAkzeptiert] = useState(false)
 const [guthabenVersion, setGuthabenVersion] = useState(0)
   useEffect(() => {
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
@@ -826,6 +828,12 @@ const registrieren = async () => {
   setAuthLaden(true)
   setAuthMeldung('')
 
+  if (!bedingungenAkzeptiert) {
+    setAuthMeldung('Bitte bestätige die Nutzungsbedingungen für die Registrierung.')
+    setAuthLaden(false)
+    return
+  }
+
   if (!name || !mail || !passwort) {
     setAuthMeldung('Bitte Spielername, E-Mail und Passwort eingeben.')
     setAuthLaden(false)
@@ -845,6 +853,7 @@ const registrieren = async () => {
     options: {
       data: {
         spieler_name: name,
+        nutzungsbedingungen_version: nutzungsbedingungenVersion,
       },
     },
   })
@@ -861,6 +870,7 @@ const registrieren = async () => {
     return
   }
 
+  setBedingungenAkzeptiert(false)
   setAuthMeldung('Registrierung erfolgreich.')
 }
 const anmelden = async () => {
@@ -1357,7 +1367,7 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
         {!tischGewählt && <Installation />}
      </header>
      {benutzerId && <LobbyMusik key={benutzerId} benutzerId={benutzerId}
-       sichtbar={!tischGewählt} videoLaeuft={videoLaeuft || anzeigeLaeuft} />}
+       sichtbar={!tischGewählt} videoLaeuft={videoLaeuft} />}
 
 {!tischGewählt && (
   <>
@@ -1388,7 +1398,11 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
           onChange={(e) => setPasswort(e.target.value)}
         />
 
-        <button type="button" onClick={registrieren} disabled={authLaden}>
+        <label className="recht-bestaetigung">
+          <input type="checkbox" checked={bedingungenAkzeptiert} onChange={(event) => setBedingungenAkzeptiert(event.target.checked)} />
+          <span>Ich akzeptiere die <a href={rechtslink('nutzungsbedingungen')} target="_blank" rel="noopener noreferrer">Nutzungsbedingungen</a> (Entwurf).</span>
+        </label>
+        <button type="button" onClick={registrieren} disabled={authLaden || !bedingungenAkzeptiert}>
           Registrieren
         </button>
 
@@ -1396,12 +1410,14 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
           Anmelden
         </button>
         <PasswortVergessen anmeldeEmail={email} />
+        <RechtLinks bezeichnung="Rechtliche Informationen zur Anmeldung" />
 
       </section>
     )}
 
     <section className="spielehalle">
       <h2 className="gold-ueberschrift">CHARWALI SPIELEHALLE</h2>
+      {benutzerId && <RechtLinks bezeichnung="Rechtliche Informationen in der Spielehalle" />}
       {authMeldung && <p role="status">{authMeldung}</p>}
       {benutzerId && ungueltigerEinladungscode && <p role="status">Der Einladungscode ist ungültig.</p>}
       {meldung && <p role="status">{meldung}</p>}
@@ -1494,7 +1510,7 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
 )}
       {!gewählterTisch ? (
   <>
-    {benutzerId && <LobbyExtras key={benutzerId} benutzerId={benutzerId} token={token} videoWiedergabe={setVideoLaeuft} anzeigenWiedergabe={setAnzeigeLaeuft}
+    {benutzerId && <LobbyExtras key={benutzerId} benutzerId={benutzerId} token={token} videoWiedergabe={setVideoLaeuft}
       guthabenAktualisieren={() => setGuthabenVersion((version) => version + 1)} />}
     {benutzerId && !profilEntwurf && <TrainingAuswahl rest={trainingsstand?.rest}
       beschaeftigt={beschaeftigt} fehler={trainingFehler}

@@ -30,7 +30,6 @@ async function sitzung(kontext, { admin = false, amTisch = false, lobbyTische, m
     phase: mitKommunikation ? 'bereit' : 'verteilen', kartengeber_id: ids[1], sortier_ende: zeit(180000),
     spielstatus: { handId: '00000000-0000-4000-8000-000000000020', revision: 1, topf: 20 },
   }
-  let anzeigen = []
   const aktionen = []
   const kommunikation = []
   const nachrichtEmpfangen = (nachricht, { art = 'chat', spieler = 1 } = {}) => {
@@ -47,10 +46,6 @@ async function sitzung(kontext, { admin = false, amTisch = false, lobbyTische, m
     }))
     if (amTisch) sessionStorage.setItem('charwali-tisch:' + user.id, tischId)
   }, { user, amTisch, tischId: tisch.id })
-  await kontext.route('https://example.com/anzeige.svg', (route) => route.fulfill({
-    contentType: 'image/svg+xml',
-    body: '<svg xmlns="http://www.w3.org/2000/svg" width="60" height="60"><rect width="60" height="60" fill="gold"/></svg>',
-  }))
   await kontext.route(api.origin + '/rest/v1/**', (route) => {
     const anfrage = route.request()
     const { pathname } = new URL(anfrage.url())
@@ -101,15 +96,6 @@ async function sitzung(kontext, { admin = false, amTisch = false, lobbyTische, m
       case '/rest/v1/rpc/charwali_spiel_aktion':
         aktionen.push(anfrage.postDataJSON().p_aktion)
         return antwort({ erfolg: true })
-      case '/rest/v1/charwali_lobby_anzeigen':
-        return antwort(anzeigen.filter((a) => a.aktiv && a.beginn <= zeit() && a.ende > zeit()))
-      case '/rest/v1/charwali_anzeigen': {
-        if (anfrage.method() === 'GET') return antwort(anzeigen)
-        const id = 'anzeige-1'
-        const anzeige = { ...anfrage.postDataJSON(), id }
-        anzeigen = [anzeige]
-        return antwort(anzeige)
-      }
       default:
         fremdeAPI.push(pathname)
         return route.fulfill({ status: 404 })
@@ -292,44 +278,23 @@ try {
 
   const kontext = await browser.newContext({ ...devices['Pixel 7'], serviceWorkers: 'block' })
   const { page, fremdeAPI } = await sitzung(kontext, { admin: true })
+  const recht = page.getByRole('navigation', { name: 'Rechtliche Informationen in der Spielehalle' })
+  await recht.getByRole('link', { name: 'Impressum', exact: true }).waitFor()
+  assert.equal(await recht.getByRole('link').count(), 3)
   await button(page, 'Administration').click()
   const einnahmen = page.getByRole('region', { name: 'Einnahmen je Tisch' })
   await einnahmen.getByRole('rowheader', { name: 'Tisch 6', exact: true }).waitFor()
   assert.equal(await einnahmen.getByRole('rowheader').count(), 7)
   console.log('PASS Gebührenübersicht zeigt Tisch 6')
-  await page.getByText('Bezahlte Werbepartner verwalten').click()
-  await page.getByLabel('Name des Werbepartners').fill('Testpartner')
-  await page.getByLabel('HTTPS-Adresse der Medien-Datei').fill('https://example.com/anzeige.svg')
-  await page.getByLabel('YouTube-Kanal oder Internetseite (freiwillig)').fill('https://www.youtube.com/@Testpartner')
-  await page.getByLabel('Beginn der Werbelaufzeit').fill('2020-01-01T10:00')
-  await page.getByLabel('Ende der Werbelaufzeit').fill('2099-01-01T10:00')
-  await page.getByLabel('Anzeige aktivieren').check()
-  await button(page, 'Anzeige speichern').click()
-  const anzeige = page.locator('.lobby-anzeigen article')
-  await anzeige.getByText('Anzeige', { exact: true }).waitFor()
-  assert.equal(await anzeige.getByRole('link').getAttribute('rel'), 'noopener noreferrer')
-  await anzeige.getByRole('img').evaluate((bild) => bild.decode())
-  await sichtbarkeit(page, '.anzeigen-verwaltung input, .lobby-anzeigen img, .charwali button')
-  await page.getByLabel('Kampagne').selectOption('anzeige-1')
-  await page.getByLabel('Medienart').selectOption('video')
-  await page.getByLabel('HTTPS-Adresse der Medien-Datei').fill('https://example.com/spot.mp4')
-  await page.getByLabel('YouTube-Kanal oder Internetseite (freiwillig)').fill('')
-  await button(page, 'Anzeige speichern').click()
-  const video = anzeige.locator('video')
-  await video.waitFor()
-  assert.equal(await video.getAttribute('preload'), 'none')
-  assert.equal(await video.getAttribute('autoplay'), null)
-  assert.equal(await anzeige.getByRole('link').count(), 0)
-  await page.getByLabel('Kampagne').selectOption('anzeige-1')
-  await page.getByLabel('Anzeige aktivieren').uncheck()
-  await button(page, 'Anzeige speichern').click()
-  await anzeige.waitFor({ state: 'detached' })
+  assert.equal(await page.getByText('Bezahlte Werbepartner verwalten').count(), 0)
+  assert.equal(await page.getByRole('region', { name: 'Bezahlte Anzeigen' }).count(), 0)
+  assert.equal(await page.getByRole('link', { name: 'Token kaufen', exact: true }).count(), 0)
   assert.ok(await button(page, 'Werbevideo ansehen · 10 Token').isDisabled())
   assert.ok(await button(page, 'Werbevideo und Glücksrad').isDisabled())
   assert.ok(await page.getByText('Dein Guthaben: 100 Token', { exact: true }).isVisible())
   assert.deepEqual(fremdeAPI, [])
   await kontext.close()
-  console.log('PASS Anzeigenverwaltung, HTTPS-Medium, Kennzeichnung und Sperre der Werbebelohnungen')
+  console.log('PASS bezahlte Anzeigen, Werbebelohnungen und Token-Käufe bleiben deaktiviert')
 
   const profile = [
     ['Android', devices['Pixel 7'], browser],

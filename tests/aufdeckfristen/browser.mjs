@@ -58,6 +58,7 @@ async function spieler(nummer, geraet, name = `Fristentest ${nummer} ${suffix}`,
     await page.getByPlaceholder('Spielername').fill(name)
     await page.getByPlaceholder('E-Mail').fill(email)
     await page.getByPlaceholder('Passwort').fill(password)
+    await page.getByRole('checkbox', { name: /Ich akzeptiere die Nutzungsbedingungen/ }).check()
     await klick(page, 'Registrieren')
     id = await warte(() => sql(`select id from auth.users where email='${email}'`), 'Konto registriert')
     assert.equal(sql(`select spielstand from spielstaende where id='${id}'`), '{"token": 100}')

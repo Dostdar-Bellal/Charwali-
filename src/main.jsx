@@ -4,9 +4,13 @@ import './index.css'
 import App from './App_neu.jsx'
 import { NeuesPasswort } from './PasswortWiederherstellung.jsx'
 import { istPasswortWiederherstellung } from './supabaseClient.js'
+import Rechtsseite from './Rechtstexte.jsx'
 
 
 const url = new URL(window.location.href)
+const seite = url.searchParams.get('recht')
+const sprache = url.searchParams.get('lang') === 'en' ? 'en' : 'de'
+if (seite !== null) document.documentElement.lang = sprache
 const tokenHash = istPasswortWiederherstellung ? new URLSearchParams(url.hash.slice(1)).get('token_hash') : null
 if (istPasswortWiederherstellung && url.hash) {
   url.hash = ''
@@ -15,7 +19,8 @@ if (istPasswortWiederherstellung && url.hash) {
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
-    {istPasswortWiederherstellung ? <NeuesPasswort tokenHash={tokenHash} /> : <App />}
+    {istPasswortWiederherstellung ? <NeuesPasswort tokenHash={tokenHash} />
+      : seite !== null ? <Rechtsseite seite={seite} sprache={sprache} /> : <App />}
   </StrictMode>,
 )
 

@@ -6,8 +6,7 @@ import './Kommunikation.css'
 const smileys = [['😊', 'Lächeln'], ['😂', 'Lachen'], ['👍', 'Daumen hoch'], ['👏', 'Applaus'],
   ['❤️', 'Herz'], ['😮', 'Überraschung'], ['😢', 'Traurig']]
 
-export default function Tischkommunikation({ tischId, benutzerId, sitze, chat }) {
-  const [auf, setAuf] = useState(false)
+export default function Tischkommunikation({ tischId, benutzerId, sitze, chat, tonAktivieren }) {
   const [entwurf, setEntwurf] = useState('')
   const [meldung, setMeldung] = useState('')
   const [sendet, setSendet] = useState(false)
@@ -37,21 +36,39 @@ export default function Tischkommunikation({ tischId, benutzerId, sitze, chat })
 
   return (
     <section className="kommunikation" aria-label="Tischkommunikation">
-      <button type="button" aria-expanded={auf} aria-controls="charwali-tischchat"
-        onClick={() => setAuf(!auf)}>Tischchat</button>
+      <div className="tischchat-schalter">
+        <button type="button" className={chat.anzahlUngelesen ? 'tischchat-ungelesen' : undefined}
+          aria-expanded={chat.aufgeklappt} aria-controls="charwali-tischchat" aria-label="Tischchat"
+          aria-describedby={chat.anzahlUngelesen ? 'tischchat-ungelesen' : undefined}
+          onClick={() => {
+            if (!chat.aufgeklappt && chat.tonAn) tonAktivieren()
+            chat.chatUmschalten()
+          }}>
+          Tischchat
+        </button>
+        <span className="tischchat-zaehleransage" role="status" id="tischchat-ungelesen">
+          {chat.anzahlUngelesen ? `${chat.anzahlUngelesen} ungelesene Chatnachrichten und Smileys` : ''}
+        </span>
+        {chat.anzahlUngelesen > 0 && <span className="tischchat-zaehler" aria-hidden="true">{chat.anzahlUngelesen}</span>}
+      </div>
       {chat.offen && <div className="kommunikation-aktionen" aria-label="Smileys">
         {smileys.map(([symbol, name]) => <button key={symbol} type="button" aria-label={name}
           disabled={sendet} onClick={() => senden('smiley', symbol)}>{symbol}</button>)}
       </div>}
       <p role="status">{meldung}</p>
-      <div id="charwali-tischchat" hidden={!auf}>
+      <div id="charwali-tischchat" hidden={!chat.aufgeklappt}>
+        <label><input type="checkbox" checked={chat.tonAn} onChange={(event) => {
+          if (event.target.checked) tonAktivieren()
+          chat.setTonAn(event.target.checked)
+        }} /> Benachrichtigungston</label>
         {(!chat.pause || chat.offen === false) && <p>Chat und Smileys sind zwischen den Händen verfügbar.</p>}
         {chat.fehler && chat.pause && <p role="alert">Der Tischchat konnte nicht geladen werden.</p>}
         {chat.offen && <>
           <ul className="kommunikation-verlauf" aria-label="Nachrichten">
             {chat.nachrichten.map((n) => <li key={n.id}>
               <bdi>{n.spieler_name}</bdi> <Landesflagge code={n.land_code} />
-              <p dir="auto">{n.nachricht}</p>
+              {n.art === 'smiley' ? <p className="tischchat-smiley"><span>Smiley</span> {n.nachricht}</p>
+                : <p dir="auto">{n.nachricht}</p>}
               {n.spieler_id !== benutzerId && (melden === n.id
                 ? <div className="kommunikation-aktionen">
                   <button type="button" disabled={sendet} onClick={() => bericht(n.id)}>Meldung senden</button>

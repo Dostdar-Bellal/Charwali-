@@ -340,7 +340,10 @@ export default function App() {
   const geberAnzeigeId = spielAbgeschlossen ? letzterGewinner
     : zeigtAktuellenGeber ? onlineSpiel?.kartengeber_id : null
   const weiterIds = status.weiterIds ?? []
-  const chat = useTischkommunikation(!training && tischGewählt && eigenerSitz >= 0 ? tischId : null, benutzerId, sitze[eigenerSitz]?.eintrittsnummer, phase)
+  const chat = useTischkommunikation(!training && tischGewählt && eigenerSitz >= 0 ? tischId : null, benutzerId, sitze[eigenerSitz]?.eintrittsnummer, phase, () => {
+    const audio = kartenton.current?.audio
+    if (audio?.state === 'running') spieleCharwaliTon('tischchat', audio)
+  })
   const rueckmeldungen = training ? null : status.rueckmeldungen
   const rueckmeldungOffen = Boolean(rueckmeldungen && Object.keys(rueckmeldungen).length)
   const andereStimmen = sitze.filter(({ spieler_id }) =>
@@ -1279,6 +1282,7 @@ if (
 
   const toene = {
     normal: [{ frequenz: 300, dauer: 0.12 }],
+    tischchat: [{ frequenz: 920, dauer: 0.10 }],
     aufdecktick: [{ frequenz: 840, dauer: 0.045 }],
     aufdeckwarnung: [{ frequenz: 380, dauer: 0.10 }, { frequenz: 250, dauer: 0.18 }],
     gewinnerPack: [{ frequenz: 650, dauer: 0.20 }],
@@ -1908,10 +1912,10 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
     ? '🏆 '
     : ''}
   <Spielername>{name}</Spielername>
-  {!training && <Verwarnungen anzahl={status.verwarnungen?.[sichtbareSitze[index]?.spieler_id]} />}
-  <Landesflagge code={sichtbareSitze[index]?.land_code} />
   {!training && chat.reaktionen[sichtbareSitze[index]?.spieler_id] &&
     <span className="tisch-smiley">{chat.reaktionen[sichtbareSitze[index].spieler_id]}</span>}
+  {!training && <Verwarnungen anzahl={status.verwarnungen?.[sichtbareSitze[index]?.spieler_id]} />}
+  <Landesflagge code={sichtbareSitze[index]?.land_code} />
 </h3>
 {phase === 'runde' && aufdeckSekunden > 0 && naechsterAufdecker === sichtbareSitze[index]?.spieler_id &&
   <Aufdeckausschlag sekunden={aufdeckSekunden} />}
@@ -2108,7 +2112,7 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
         )}
             </section>}
     {!training && eigenerSitz >= 0 && <Tischkommunikation key={`${benutzerId}:${tischId}:${sitze[eigenerSitz]?.eintrittsnummer}`}
-      tischId={tischId} benutzerId={benutzerId} sitze={sitze} chat={chat} />}
+      tischId={tischId} benutzerId={benutzerId} sitze={sitze} chat={chat} tonAktivieren={kartentonAktivieren} />}
 
   </>
 )}

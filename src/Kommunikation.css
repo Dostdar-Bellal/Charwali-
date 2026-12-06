@@ -57,4 +57,52 @@
 .tisch-smiley {
   display: inline-block;
   margin-inline-start: .25em;
+  font-size: 1.4em;
+  line-height: 1;
+  vertical-align: middle;
+  filter: drop-shadow(0 1px 3px #000b);
+}
+
+.tischchat-schalter {
+  position: relative;
+  display: inline-flex;
+  margin-inline-end: .75rem;
+}
+
+.kommunikation button.tischchat-ungelesen {
+  background: #136437;
+  border-color: #93ffc1;
+  color: #fff;
+  box-shadow: 0 0 .75rem #4cff94b3;
+}
+
+.tischchat-zaehler {
+  position: absolute;
+  inset-block-start: -.4rem;
+  inset-inline-end: -.6rem;
+  display: grid;
+  place-items: center;
+  min-inline-size: 1.65rem;
+  block-size: 1.65rem;
+  padding-inline: .2rem;
+  border-radius: 999px;
+  background: #b51e34;
+  color: #fff;
+  font-size: .85rem;
+  font-weight: 700;
+  box-sizing: border-box;
+  pointer-events: none;
+}
+
+.tischchat-zaehleransage,
+.tischchat-smiley > span {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.tischchat-smiley {
+  font-size: 1.3rem;
 }

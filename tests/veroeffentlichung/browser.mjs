@@ -33,6 +33,10 @@ async function sitzung(kontext, { admin = false, amTisch = false, lobbyTische, m
   let anzeigen = []
   const aktionen = []
   const kommunikation = []
+  const nachrichtEmpfangen = (nachricht, { art = 'chat', spieler = 1 } = {}) => {
+    kommunikation.push({ id: String(kommunikation.length + 1), spieler_id: ids[spieler],
+      spieler_name: namen[spieler], land_code: 'AF', art, nachricht, erstellt_am: zeit() })
+  }
   let feedbackStatus = 'offen'
   const fremdeAPI = []
   const user = { id: ids[0], email: 'lokal@example.com', aud: 'authenticated', user_metadata: {} }
@@ -74,9 +78,7 @@ async function sitzung(kontext, { admin = false, amTisch = false, lobbyTische, m
         return antwort({ offen: spiel.phase === 'bereit', serverzeit: zeit(), nachrichten: kommunikation })
       case '/rest/v1/rpc/charwali_tischkommunikation_senden': {
         const { p_art, p_nachricht } = anfrage.postDataJSON()
-        const i = p_art === 'smiley' ? 1 : 0
-        kommunikation.push({ id: String(kommunikation.length+1), spieler_id: ids[i], spieler_name: namen[i],
-          land_code: 'AF', art: p_art, nachricht: p_nachricht, erstellt_am: zeit() })
+        nachrichtEmpfangen(p_nachricht, { art: p_art, spieler: 0 })
         return antwort(null)
       }
       case '/rest/v1/rpc/charwali_tischkommunikation_melden':
@@ -116,7 +118,7 @@ async function sitzung(kontext, { admin = false, amTisch = false, lobbyTische, m
   const page = await kontext.newPage()
   page.on('pageerror', (error) => appFehler.push(error.message))
   await page.goto(app.href)
-  return { page, spiel, aktionen, fremdeAPI }
+  return { page, spiel, aktionen, fremdeAPI, nachrichtEmpfangen }
 }
 
 async function sichtbarkeit(page, selektor) {
@@ -169,7 +171,15 @@ try {
   console.log('PASS fünf geordnete Einsatzgruppen, Tischwechsel und Lobby-Aktualisierung bei 320/390/844/1440 px')
 
   const chatKontext = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' })
-  const { page: chat, spiel: chatSpiel, aktionen: chatAktionen } = await sitzung(chatKontext, {
+  await chatKontext.addInitScript(() => {
+    window.chatToene = 0
+    const { start } = OscillatorNode.prototype
+    OscillatorNode.prototype.start = function (...args) {
+      if (this.frequency.value === 920) window.chatToene++
+      return start.apply(this, args)
+    }
+  })
+  const { page: chat, spiel: chatSpiel, aktionen: chatAktionen, nachrichtEmpfangen } = await sitzung(chatKontext, {
     amTisch: true, mitKommunikation: true,
   })
   await button(chat, 'Tischchat').click()
@@ -181,25 +191,86 @@ try {
   await tischchat.getByText('Afghanistan', { exact: true }).waitFor()
   const spielfeld = await chat.locator('.tisch').boundingBox()
   assert.ok((await tischchat.boundingBox()).y >= spielfeld.y + spielfeld.height - 1)
+  const schalter = button(chat, 'Tischchat')
+  const zaehler = tischchat.locator('.tischchat-zaehler')
+  const verlauf = tischchat.getByRole('list', { name: 'Nachrichten' })
+  const tonergebnis = () => chat.evaluate(() => window.chatToene)
+  const zaehlerPruefen = (anzahl) => zaehler.filter({ hasText: new RegExp('^' + anzahl + '$') }).waitFor()
+
+  assert.equal(await tonergebnis(), 0)
+  await schalter.click()
+  // Eigene gesendete Smileys erscheinen am eigenen Namen, ohne Badge oder Ton.
   await button(chat, 'Daumen hoch').click()
-  await chat.locator('.spieler h3 .tisch-smiley').waitFor()
-  await chat.locator('.spieler h3 .tisch-smiley').waitFor({ state: 'detached', timeout: 5000 })
-  await tischchat.getByRole('button', { name: /MaximilianAlexanderTestspieler stummschalten/ }).click()
-  assert.equal(await tischchat.getByRole('list', { name: 'Nachrichten' }).getByText('👍', { exact: true }).count(), 0)
-  await tischchat.getByRole('button', { name: /MaximilianAlexanderTestspieler wieder anzeigen/ }).click()
-  await tischchat.getByRole('list', { name: 'Nachrichten' }).getByText('👍', { exact: true }).waitFor()
-  await tischchat.getByRole('button', { name: 'Melden', exact: true }).click()
+  await chat.locator('.spieler h3 .tisch-smiley').filter({ hasText: '👍' }).waitFor()
+  assert.equal(await zaehler.count(), 0)
+  assert.equal(await tonergebnis(), 0)
+
+  nachrichtEmpfangen('Neue Nachricht')
+  nachrichtEmpfangen('👏', { art: 'smiley' })
+  await zaehlerPruefen(2)
+  await chat.waitForFunction(() => window.chatToene === 1)
+  assert.equal(await schalter.evaluate((n) => getComputedStyle(n).backgroundColor), 'rgb(19, 100, 55)')
+  assert.equal(await zaehler.evaluate((n) => getComputedStyle(n).backgroundColor), 'rgb(181, 30, 52)')
+  const reaktion = chat.locator('.spieler h3 .tisch-smiley').filter({ hasText: '👏' })
+  await reaktion.waitFor()
+  assert.equal(await reaktion.evaluate((n) => n.previousElementSibling.className), 'spielername')
+  await sichtbarkeit(chat, '.tisch-smiley, .tischchat-zaehler')
+  const erschienen = Date.now()
+  await reaktion.waitFor({ state: 'detached', timeout: 6500 })
+  assert.ok(Date.now() - erschienen >= 4400)
+  assert.equal(await zaehler.textContent(), '2')
+  assert.equal(await tonergebnis(), 1)
+  await schalter.click()
+  assert.equal(await zaehler.count(), 0)
+  assert.equal(await schalter.evaluate((n) => n.classList.contains('tischchat-ungelesen')), false)
+  await verlauf.locator('.tischchat-smiley').filter({ hasText: '👏' }).waitFor()
+
+  const stumm = tischchat.getByRole('button', { name: /MaximilianAlexanderTestspieler stummschalten/ })
+  const wiederAnzeigen = tischchat.getByRole('button', { name: /MaximilianAlexanderTestspieler wieder anzeigen/ })
+  await stumm.click()
+  assert.equal(await verlauf.getByText('Neue Nachricht', { exact: true }).count(), 0)
+  await schalter.click()
+  nachrichtEmpfangen('Stummgeschaltete Nachricht')
+  nachrichtEmpfangen('😢', { art: 'smiley' })
+  nachrichtEmpfangen('Erlaubte Nachricht', { spieler: 2 })
+  await zaehlerPruefen(1)
+  await chat.waitForFunction(() => window.chatToene === 2)
+  assert.equal(await chat.locator('.spieler h3 .tisch-smiley').filter({ hasText: '😢' }).count(), 0)
+  await schalter.click()
+  assert.equal(await verlauf.getByText('Stummgeschaltete Nachricht').count(), 0)
+  await wiederAnzeigen.click()
+  await verlauf.getByText('Stummgeschaltete Nachricht').waitFor()
+  await schalter.click()
+  assert.equal(await zaehler.count(), 0)
+  assert.equal(await tonergebnis(), 2)
+
+  await schalter.click()
+  await tischchat.getByRole('checkbox', { name: 'Benachrichtigungston' }).uncheck()
+  await schalter.click()
+  nachrichtEmpfangen('Nachricht bei ausgeschaltetem Ton')
+  await zaehlerPruefen(1)
+  assert.equal(await tonergebnis(), 2)
+  await schalter.click()
+  await verlauf.locator('li').filter({ hasText: 'Neue Nachricht' }).getByRole('button', { name: 'Melden', exact: true }).click()
   await button(chat, 'Meldung senden').click()
   await tischchat.getByText('Die Nachricht wurde der Administration gemeldet.').waitFor()
-  assert.equal(chatAktionen[0].p_nachricht, '2')
-  await button(chat, 'Tischchat').click()
+  assert.equal(chatAktionen[0].p_nachricht, '3')
+  await schalter.click()
   assert.equal(await tischchat.getByRole('textbox', { name: 'Nachricht', exact: true }).isVisible(), false)
+
   chatSpiel.phase = 'runde'
-  await button(chat, 'Tischchat').click()
+  await schalter.click()
+  await tischchat.getByRole('checkbox', { name: 'Benachrichtigungston' }).check()
   await tischchat.getByText('Chat und Smileys sind zwischen den Händen verfügbar.').waitFor()
   assert.equal(await button(chat, 'Daumen hoch').count(), 0)
+  assert.equal(await zaehler.count(), 0)
+  chatSpiel.phase = 'bereit'
+  await verlauf.getByText('Nachricht bei ausgeschaltetem Ton').waitFor()
+  await schalter.click()
+  assert.equal(await zaehler.count(), 0)
+  assert.equal(await tonergebnis(), 2)
   await chatKontext.close()
-  console.log('PASS Tischchat, Unicode, Flagge, Smiley mit Ablauf, Stummschalten, Melden und Spielsperre')
+  console.log('PASS Tischchat, Unicode, Flagge, Zähler, Ton, Fünf-Sekunden-Smiley, Verlauf, Stummschalten, Melden und Spielsperre')
 
   const feedbackKontext = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' })
   const { page: feedback, aktionen: feedbackAktionen } = await sitzung(feedbackKontext, { admin: true })

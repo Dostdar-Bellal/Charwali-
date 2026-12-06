@@ -37,6 +37,8 @@ echo 'PostgreSQL: Bestandskonto, Guthaben und Administratorrechte nach Profilmig
 sql < tests/lobby/wartezeiten.sql
 sql < tests/kommunikation/datenbank.sql
 echo "PostgreSQL: Tischkommunikation, Sitzwechsel, Spam-Schutz, Administration und Guthaben geprüft"
+sql < tests/offline-fristen/datenbank.sql
+echo "PostgreSQL: Offline-Fristen, Altstand, gebuchter Topf und Wiederöffnung des Chats geprüft"
 sql < tests/gebuehren/abrechnung.sql
 sql <<'SQL'
 begin;

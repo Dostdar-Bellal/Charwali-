@@ -196,7 +196,7 @@ export default function App() {
 
     let aktiv = true
     const vorherigerTisch = gespeicherterTisch(benutzerId)
-    let wiederherstellungGeprueft = !vorherigerTisch || Boolean(gewählterTisch)
+    let wiederherstellungGeprueft = Boolean(gewählterTisch)
     let laedt = false
     let erneut = false
     const laden = async () => {
@@ -230,8 +230,11 @@ export default function App() {
           }
           if (!wiederherstellungGeprueft) {
             wiederherstellungGeprueft = true
-            const tisch = data.find(({ id, wartung, eigener_sitz }) => id === vorherigerTisch && !wartung && eigener_sitz)
+            const eigenerTisch = ({ wartung, eigener_sitz }) => !wartung && eigener_sitz
+            const tisch = data.find((eintrag) => eintrag.id === vorherigerTisch && eigenerTisch(eintrag))
+              ?? data.find(eigenerTisch)
             if (tisch) {
+              gespeicherterTisch(benutzerId, tisch.id)
               setGewählterTisch(tischAuswahl(tisch))
               setTischId(tisch.id)
               return
@@ -564,8 +567,15 @@ export default function App() {
         if (error) console.error('Lebenszeichen fehlgeschlagen:', error.message)
       })
     lebenszeichen()
-    const intervall = setInterval(lebenszeichen, 30000)
-    return () => clearInterval(intervall)
+    const intervall = setInterval(lebenszeichen, 15000)
+    const sichtbar = () => { if (!document.hidden) lebenszeichen() }
+    document.addEventListener('visibilitychange', sichtbar)
+    window.addEventListener('online', lebenszeichen)
+    return () => {
+      clearInterval(intervall)
+      document.removeEventListener('visibilitychange', sichtbar)
+      window.removeEventListener('online', lebenszeichen)
+    }
   }, [benutzerId, tischId])
 
   useEffect(() => {
@@ -1807,7 +1817,7 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
 )} {!training && !regulaeresSpielende && <div className={`gemeinsamer-topf ${topf > 0 ? 'topf-aktiv' : ''}`}>
   <span>🪙 GEMEINSAMER TOPF</span>
 
-  <strong>{topf} Token</strong>
+  <strong>{onlineSpiel ? `${topf} Token` : '–'}</strong>
 </div>}
 
           <p>

@@ -127,13 +127,13 @@ export default function KostenloseToken({ videoWiedergabe, kostenlosOeffnen, kos
       <button type="button" onClick={kostenlosOeffnen} aria-expanded={Boolean(kostenlosesRad)}>Glücksrad</button>
       {kostenlosesRad}
       <h4>Werbevideos</h4>
-      <p>Verfügbar, sobald ein Werbeanbieter angebunden ist. Die Wartezeiten gelten getrennt.</p>
+      <p>Derzeit deaktiviert. Die Teilnahme ist freiwillig und setzt eine bestätigte Wiedergabe durch einen freigegebenen Werbeanbieter voraus.</p>
       <div className="lobby-extra-aktionen">
         <button type="button" disabled aria-describedby="werbetoken-wartezeit">Werbevideo ansehen · 10 Token</button>
         <button type="button" disabled aria-describedby="werbedreh-wartezeit">Werbevideo und Glücksrad</button>
       </div>
-      <p id="werbetoken-wartezeit">Garantierte 10 Token nach einem Werbevideo · 15 Minuten Wartezeit</p>
-      <p id="werbedreh-wartezeit">Zusätzlicher Glücksraddreh nach einem Werbevideo · 30 Minuten Wartezeit</p>
+      <p id="werbetoken-wartezeit">10 Token nach bestätigter Wiedergabe · 15 Minuten Wartezeit</p>
+      <p id="werbedreh-wartezeit">Zusätzlicher Glücksraddreh nach bestätigter Wiedergabe · 30 Minuten Wartezeit</p>
       <Informationsvideo videoWiedergabe={videoWiedergabe} bonusOeffnen={bonusOeffnen} bonusOffen={Boolean(bonusRad)} bonusVerbraucht={bonusVerbraucht} />
       {bonusRad}
       <h4>YouTube</h4>

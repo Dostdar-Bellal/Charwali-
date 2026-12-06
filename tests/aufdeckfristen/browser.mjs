@@ -60,7 +60,7 @@ async function spieler(nummer, geraet, name = `Fristentest ${nummer} ${suffix}`,
     await page.getByPlaceholder('Passwort').fill(password)
     await klick(page, 'Registrieren')
     id = await warte(() => sql(`select id from auth.users where email='${email}'`), 'Konto registriert')
-    assert.equal(sql(`select spielstand from spielstaende where id='${id}'`), '{"token": 200}')
+    assert.equal(sql(`select spielstand from spielstaende where id='${id}'`), '{"token": 100}')
     assert.equal(sql(`select count(*) from charwali_sitzplaetze where spieler_id='${id}'`), '0')
   } else {
     const response = await fetch(new URL('/auth/v1/admin/users', api), {
@@ -73,7 +73,7 @@ async function spieler(nummer, geraet, name = `Fristentest ${nummer} ${suffix}`,
     id = konto.id
     assert.match(id, /^[0-9a-f-]{36}$/)
     sql(`insert into charwali_profile(id,spieler_name) values ('${id}','${name}');
-      insert into spielstaende values ('${id}','{"token":200}',now())`)
+      insert into spielstaende values ('${id}','{"token":200}',now()) on conflict (id) do nothing`)
   }
   const anmelden = async (url = app.href, seite = page) => {
     await seite.goto(url)
@@ -257,7 +257,7 @@ try {
   const ersatzHand = testhand(3, { [host.id]: 3 })
   const guthabenErsatz = () => Number(sql(`select spielstand->>'token' from spielstaende where id='${ersatz.id}'`))
   const vorher = guthabenErsatz()
-  assert.equal(vorher, 200)
+  assert.equal(vorher, 100)
   assert.equal(sql(`select count(*) from charwali_sitzplaetze where spieler_id='${ersatz.id}'`), '0')
   await host.page.getByRole('timer', { name: /Rückmeldefrist/ }).waitFor({ timeout: 25000 })
   const rueckmeldefrist = Date.parse(stand().spielstatus.rueckmeldungen[host.id])

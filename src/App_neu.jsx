@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import './App.css'
 import kartentonUrl from './assets/spielkarte.mp3'
+import Installation from './Installation.jsx'
 import LobbyExtras from './LobbyExtras.jsx'
 import LobbyMusik from './LobbyMusik.jsx'
 import { Aufdeckausschlag, Verwarnungen } from './Aufdeckanzeige.jsx'
@@ -141,6 +142,8 @@ export default function App() {
   const [anmeldeName, setAnmeldeName] = useState('')
   const [benutzer, setBenutzer] = useState(null)
   const [videoLaeuft, setVideoLaeuft] = useState(false)
+  const [anzeigeLaeuft, setAnzeigeLaeuft] = useState(false)
+  const [packZiel, setPackZiel] = useState(null)
   const [profil, setProfil] = useState(null)
   const [profilEntwurf, setProfilEntwurf] = useState(null)
   const [profilFehler, setProfilFehler] = useState('')
@@ -294,6 +297,8 @@ export default function App() {
   const handId = status.handId
   const fertigIds = status.fertigIds ?? []
   const einzelnerVierling = istVierling(packs[0])
+  const packZielIndex = packZiel?.handId === handId && packZiel?.tischId === tischId &&
+    (!einzelnerVierling || packZiel.index === 0) ? packZiel.index : null
   const vierlingRestAbgelegt = einzelnerVierling && abgelegterVierling === packs[0]
   const normalePacksVoll = packs.every((pack) => pack.length === 3)
   const packsNachStaerke = packs.slice(0, 3).every((pack, index) => vergleichePacks(pack, packs[index + 1]) >= 0)
@@ -1329,9 +1334,10 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
           <span>♦</span>
         </div>
         <h1>CHARWALI</h1>
+        {!tischGewählt && <Installation />}
      </header>
      {benutzerId && <LobbyMusik key={benutzerId} benutzerId={benutzerId}
-       sichtbar={!tischGewählt} videoLaeuft={videoLaeuft} />}
+       sichtbar={!tischGewählt} videoLaeuft={videoLaeuft || anzeigeLaeuft} />}
 
 {!tischGewählt && (
   <>
@@ -1467,7 +1473,7 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
 )}
       {!gewählterTisch ? (
   <>
-    {benutzerId && <LobbyExtras key={benutzerId} benutzerId={benutzerId} token={token} videoWiedergabe={setVideoLaeuft}
+    {benutzerId && <LobbyExtras key={benutzerId} benutzerId={benutzerId} token={token} videoWiedergabe={setVideoLaeuft} anzeigenWiedergabe={setAnzeigeLaeuft}
       guthabenAktualisieren={() => setGuthabenVersion((version) => version + 1)} />}
     {benutzerId && !profilEntwurf && <TrainingAuswahl rest={trainingsstand?.rest}
       beschaeftigt={beschaeftigt} fehler={trainingFehler}
@@ -1826,9 +1832,6 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
   </div>
 )}          <div className="kartenfarben">♠ ♥ ♦ ♣</div>
         </div>
-<div style={{ color: 'yellow' }}>
- 
-</div>
         {spielerNamen.map((name, index) => (
           <div
             className={`spieler ${
@@ -1849,8 +1852,8 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
       draggable={false}
       onContextMenu={(event) => event.preventDefault()}
       style={{
-        width: '65px',
-        height: '65px',
+        width: 'var(--profil-symbol, 65px)',
+        height: 'var(--profil-symbol, 65px)',
         borderRadius: '50%',
         objectFit: 'cover',
         display: 'block',
@@ -1861,8 +1864,8 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
   ) : (
     <div
       style={{
-        width: '65px',
-        height: '65px',
+        width: 'var(--profil-symbol, 65px)',
+        height: 'var(--profil-symbol, 65px)',
         borderRadius: '50%',
         background: '#ddd',
         margin: '0 auto 5px',
@@ -1943,52 +1946,43 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
               ) : (
                 <Spielpack karten={verdeckteKarten} verdeckt />
               )
-            ) : phase === 'packs' ? (
+            ) : phase === 'packs' && index === 3 ? (
               <div
-                className={`karten hand-zum-sortieren ${
-                  index === 3 ? 'eigene-hand' : ''
-                }`}
-                onDragOver={
-                  index === 3
-                    ? (event) => event.preventDefault()
-                    : undefined
-                }
-                onDrop={index === 3 ? handleDropZurHand : undefined}
+                className="karten hand-zum-sortieren eigene-hand"
+                onDragOver={(event) => event.preventDefault()}
+                onDrop={handleDropZurHand}
               >
-                {index === 3
-                  ? (vierlingRestAbgelegt ? [] : sortierteHand).map((karte) => (
-                      <Spielkarte
-                        key={karte.id}
-                        karte={karte}
-                        draggable
-                        ausgewaehlt={gezogeneKarteId === karte.id}
-                        onClick={() => {
-                          // Beim Klicken werden zunächst die ersten drei
-                          // Karten pro Pack einsortiert.
-                        const pack1IstVierling =
-  packs[0].length === 3 &&
-  packs[0].every((k) => k.rang === karte.rang)
-
-const ersterFreierPack = pack1IstVierling
-  ? 0
-  : packs.findIndex((pack) => pack.length < 3)
-
-if (ersterFreierPack >= 0) {
-  kartePackHinzufuegen(karte, ersterFreierPack)
-}
-                        }}
-                        onDragStart={(event) => {
-                          event.dataTransfer.setData(
-                            'text/plain',
-                            karte.id,
-                          )
-                          event.dataTransfer.effectAllowed = 'move'
-                          handleDragStart(karte, 'hand')
-                        }}
-                        onDragEnd={() => setGezogeneKarteId(null)}
-                      />
-                    ))
-                  : null}
+                {!vierlingRestAbgelegt && <label className="pack-ziel">
+                  Karten beim Antippen ablegen in
+                  <select value={packZielIndex ?? ''}
+                    onChange={(event) => setPackZiel(event.target.value === '' ? null : {
+                      handId, tischId, index: Number(event.target.value),
+                    })}>
+                    <option value="">Nächstes freies Pack</option>
+                    {packs.slice(0, einzelnerVierling ? 1 : 4).map((_, index) =>
+                      <option key={index} value={index}>Pack {index + 1}</option>)}
+                  </select>
+                </label>}
+                {!vierlingRestAbgelegt && sortierteHand.map((karte) => (
+                  <Spielkarte
+                    key={karte.id}
+                    karte={karte}
+                    draggable
+                    ausgewaehlt={gezogeneKarteId === karte.id}
+                    onClick={() => {
+                      const vierling = packs[0].length === 3 &&
+                        packs[0].every((k) => k.rang === karte.rang)
+                      const ziel = packZielIndex ?? (vierling ? 0 : packs.findIndex((pack) => pack.length < 3))
+                      if (ziel >= 0) kartePackHinzufuegen(karte, ziel)
+                    }}
+                    onDragStart={(event) => {
+                      event.dataTransfer.setData('text/plain', karte.id)
+                      event.dataTransfer.effectAllowed = 'move'
+                      handleDragStart(karte, 'hand')
+                    }}
+                    onDragEnd={() => setGezogeneKarteId(null)}
+                  />
+                ))}
               </div>
             ) : null}
 

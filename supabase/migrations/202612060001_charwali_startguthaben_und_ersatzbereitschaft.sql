@@ -6,7 +6,7 @@ set search_path = pg_catalog, public, pg_temp
 as $$
 begin
   insert into public.spielstaende (id, spielstand, aktualisiert_am)
-    select new.id, '{"token":200}'::jsonb, now()
+    select new.id, '{"token":100}'::jsonb, now()
     where exists (select from auth.users u where u.id=new.id)
     on conflict (id) do nothing;
   return new;
@@ -24,7 +24,7 @@ for each row execute function public.charwali_startguthaben_anlegen();
 -- Repair missing balances for registered profiles. The primary key also
 -- protects balances initialized concurrently or during earlier setup.
 insert into public.spielstaende (id, spielstand, aktualisiert_am)
-  select p.id, '{"token":200}'::jsonb, now()
+  select p.id, '{"token":100}'::jsonb, now()
   from public.charwali_profile p
   join auth.users u on u.id=p.id
   where not exists (select from public.spielstaende g where g.id=p.id)

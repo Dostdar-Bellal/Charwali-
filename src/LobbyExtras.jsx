@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { supabase } from './supabaseClient.js'
+import LobbyAnzeigen, { AnzeigenVerwaltung } from './LobbyAnzeigen.jsx'
 import KostenloseToken from './KostenloseToken.jsx'
 import './LobbyExtras.css'
 
@@ -292,9 +293,10 @@ function Gluecksrad({ bonus, schliessen, guthabenAktualisieren }) {
   )
 }
 
-export default function LobbyExtras({ videoWiedergabe, benutzerId, guthabenAktualisieren, token }) {
+export default function LobbyExtras({ videoWiedergabe, anzeigenWiedergabe, benutzerId, guthabenAktualisieren, token }) {
   const [admin, setAdmin] = useState(false)
   const [offen, setOffen] = useState(null)
+  const [anzeigenVersion, setAnzeigenVersion] = useState(0)
   const [bonusVerbraucht, setBonusVerbraucht] = useState(false)
 
   useEffect(() => {
@@ -321,7 +323,11 @@ export default function LobbyExtras({ videoWiedergabe, benutzerId, guthabenAktua
         {admin && <button type="button" onClick={() => setOffen('admin')}
           aria-expanded={offen === 'admin'}>Administration</button>}
       </div>
-      {admin && offen === 'admin' && <Administration benutzerId={benutzerId} schliessen={() => setOffen(null)} />}
+      {admin && offen === 'admin' && <>
+        <Administration benutzerId={benutzerId} schliessen={() => setOffen(null)} />
+        <AnzeigenVerwaltung nachSpeichern={() => setAnzeigenVersion((version) => version + 1)} />
+      </>}
+      <LobbyAnzeigen version={anzeigenVersion} videoWiedergabe={anzeigenWiedergabe} />
       <KostenloseToken videoWiedergabe={videoWiedergabe} kostenlosOeffnen={() => setOffen('rad')} kostenlosesRad={offen === 'rad' && rad}
         bonusOeffnen={() => setOffen('bonus')} bonusRad={offen === 'bonus' && rad} bonusVerbraucht={bonusVerbraucht} />
     </>

@@ -1505,3 +1505,100 @@ css
   margin-inline-start: 0.5rem;
 }
 .tischeinladung :disabled { filter: grayscale(1); }
+
+/* Die Tischzellen wachsen mit Karten und Namen. In schmalen Ansichten
+   beanspruchen die Plätze zwei Spalten und der Topf eine eigene Zeile. */
+.charwali {
+  padding: max(10px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right))
+    max(10px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+}
+.charwali :is(button, input, select, summary, a):focus-visible {
+  outline: 3px solid #fff4cc;
+  outline-offset: 3px;
+}
+.charwali :is(input:not([type="checkbox"]), select) {
+  max-width: 100%;
+  min-width: 0;
+  font-size: max(16px, 1rem);
+}
+.charwali button:not(.spielkarte) {
+  max-width: 100%;
+  min-height: 44px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.tisch.neuer-tisch {
+  height: auto;
+  min-height: 0;
+  grid-template-areas: ". oben ." "links mitte rechts" ". unten .";
+  grid-template-rows: auto auto auto;
+}
+.tisch.neuer-tisch.pack-phase {
+  grid-template-areas: "mitte mitte mitte" "links oben rechts" "unten unten unten" "packs packs packs";
+  grid-template-rows: repeat(4, auto);
+}
+.tisch.neuer-tisch > .tisch-mitte { grid-area: mitte; min-width: 0; max-width: 100%; }
+.tisch.neuer-tisch > .spieler.oben { grid-area: oben; }
+.tisch.neuer-tisch > .spieler.links { grid-area: links; }
+.tisch.neuer-tisch > .spieler.rechts { grid-area: rechts; }
+.tisch.neuer-tisch > .spieler.unten { grid-area: unten; }
+.tisch.neuer-tisch > .sortier-auf-dem-tisch { grid-area: packs; margin: 0; }
+.tisch-mitte .gemeinsamer-topf { min-width: 0; max-width: 100%; }
+.sortier-countdown { height: auto; min-height: 100px; max-width: 100%; }
+.spieler .aufdeckuhr {
+  position: static;
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  margin: 4px auto;
+}
+.spieler .aufdeckuhr i { width: 7px; height: 4px; }
+.pack-ziel {
+  display: flex;
+  flex: 0 0 100%;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  margin-block-end: 6px;
+}
+.pack-ziel select { min-height: 44px; }
+.pwa-installation { margin: 16px auto; max-width: 38rem; }
+.pwa-installation p { margin-top: 8px; }
+
+@media (max-width: 700px), (max-height: 530px) and (hover: none) {
+  .tisch.neuer-tisch {
+    --profil-symbol: 36px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-areas: "mitte mitte" "oben rechts" "links unten";
+    padding: 8px;
+    border-width: 4px;
+    border-radius: 24px;
+    gap: 10px 6px;
+    align-items: start;
+  }
+  .tisch.neuer-tisch.pack-phase {
+    grid-template-areas: "mitte mitte" "links rechts" "oben oben" "unten unten" "packs packs";
+    grid-template-rows: repeat(5, auto);
+  }
+  .spieler h3 { font-size: 14px; margin-block-end: 4px; }
+  .spieler { width: 100%; }
+  .tisch-mitte .gemeinsamer-topf { margin: 6px auto; padding: 6px 10px; gap: 4px; }
+  .kartenfarben { margin-top: 3px; }
+  .charwali button.spielkarte { width: 44px; height: 60px; padding: 0; }
+  .packs-auswahl { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .pack-feld .pack-karten { min-height: 60px; }
+}
+@media (min-width: 660px) and (max-height: 530px) and (orientation: landscape) {
+  .tisch.neuer-tisch {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-areas: "mitte mitte mitte mitte" "links oben rechts unten";
+    grid-template-rows: auto auto;
+  }
+  .tisch.neuer-tisch.pack-phase {
+    grid-template-areas: "mitte mitte mitte mitte" "links oben rechts rechts"
+      "unten unten unten unten" "packs packs packs packs";
+    grid-template-rows: repeat(4, auto);
+  }
+  .packs-auswahl { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}

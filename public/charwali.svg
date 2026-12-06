@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <title>CHARWALI</title>
+  <rect width="512" height="512" fill="#102719"/>
+  <rect x="134" y="115" width="211" height="282" rx="26" fill="#e8ca70" transform="rotate(-13 240 256)"/>
+  <rect x="171" y="115" width="211" height="282" rx="26" fill="#fff4cc" stroke="#102719" stroke-width="8" transform="rotate(10 276 256)"/>
+  <path fill="#11633c" d="M276 170c-19 22-62 52-62 88 0 31 37 41 56 18-3 15-10 26-23 36h58c-13-10-20-21-23-36 19 23 56 13 56-18 0-36-43-66-62-88z"/>
+  <circle cx="337" cy="349" r="13" fill="#b88a42"/>
+</svg>

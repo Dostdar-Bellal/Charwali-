@@ -26,7 +26,7 @@ begin
   assert not exists (select * from profile_vorher except select * from public.charwali_profile);
   assert not exists (select * from staende_vorher except select * from public.spielstaende);
   assert not exists (select * from gebuehren_vorher except select * from public.charwali_gebuehrenbuchungen);
-  assert (select spielstand='{"token":200}' from public.spielstaende
+  assert (select spielstand='{"token":100}' from public.spielstaende
     where id=(select id from testkonten where nr=1));
   assert not exists (select from public.spielstaende where id=(select id from testkonten where nr=4));
 end
@@ -41,7 +41,7 @@ commit;
 do $$
 begin
   assert (select count(*)=1 from public.spielstaende
-    where id=(select id from testkonten where nr=5) and spielstand='{"token":200}');
+    where id=(select id from testkonten where nr=5) and spielstand='{"token":100}');
 end
 $$;
 

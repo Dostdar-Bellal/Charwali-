@@ -1,0 +1,241 @@
+import assert from 'node:assert/strict'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { chromium, devices, webkit } from 'playwright-core'
+
+const app = new URL(process.env.CHARWALI_TEST_APP ?? 'http://127.0.0.1:4173')
+const api = new URL(process.env.CHARWALI_TEST_API ?? app.origin)
+for (const url of [app, api]) assert.equal(url.hostname, '127.0.0.1')
+
+const browser = await chromium.launch({
+  executablePath: process.env.CHARWALI_TEST_CHROMIUM ?? '/usr/bin/chromium',
+})
+const safari = process.env.CHARWALI_TEST_WEBKIT ? await webkit.launch() : null
+const tisch = { id: '00000000-0000-4000-8000-000000000010', tisch_nummer: 1, einsatz: 5 }
+const ids = [1, 2, 3, 4].map((n) => '00000000-0000-4000-8000-00000000000' + n)
+const namen = ['عبدالرحمن بازیکن شاروالی', 'MaximilianAlexanderTestspieler', 'Zoë Testspielerin', 'José Tisch']
+const sitze = ids.map((spieler_id, i) => ({
+  tisch_id: tisch.id, platz_nummer: i + 1, spieler_id, spieler_name: namen[i], bereit: true,
+}))
+const karten = Array.from({ length: 13 }, (_, i) => ({
+  id: 's-' + i, name: String(i + 2), rang: i + 2, farbe: 'Pik', symbol: '♠', rot: false,
+}))
+const appFehler = []
+const button = (page, name) => page.getByRole('button', { name, exact: true })
+const zeit = (abstand = 0) => new Date(Date.now() + abstand).toISOString()
+
+async function sitzung(kontext, { admin = false, amTisch = false } = {}) {
+  const spiel = {
+    phase: 'verteilen', kartengeber_id: ids[1], sortier_ende: zeit(180000),
+    spielstatus: { handId: '00000000-0000-4000-8000-000000000020', revision: 1, topf: 20 },
+  }
+  let anzeigen = []
+  const aktionen = []
+  const fremdeAPI = []
+  const user = { id: ids[0], email: 'lokal@example.com', aud: 'authenticated', user_metadata: {} }
+  await kontext.addInitScript(({ user, amTisch, tischId }) => {
+    sessionStorage.setItem('sb-127-auth-token', JSON.stringify({
+      user, access_token: 'lokal-test', refresh_token: 'lokal-test',
+      token_type: 'bearer', expires_at: Math.floor(Date.now()/1000) + 3600,
+    }))
+    if (amTisch) sessionStorage.setItem('charwali-tisch:' + user.id, tischId)
+  }, { user, amTisch, tischId: tisch.id })
+  await kontext.route('https://example.com/anzeige.svg', (route) => route.fulfill({
+    contentType: 'image/svg+xml',
+    body: '<svg xmlns="http://www.w3.org/2000/svg" width="60" height="60"><rect width="60" height="60" fill="gold"/></svg>',
+  }))
+  await kontext.route(api.origin + '/rest/v1/**', (route) => {
+    const anfrage = route.request()
+    const { pathname } = new URL(anfrage.url())
+    const headers = {
+      'access-control-allow-origin': app.origin,
+      'access-control-allow-methods': 'GET, POST, PATCH, OPTIONS',
+      'access-control-allow-headers': anfrage.headers()['access-control-request-headers'] ?? '*',
+    }
+    if (anfrage.method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
+    const antwort = (json) => route.fulfill({ json, headers })
+    switch (pathname) {
+      case '/rest/v1/charwali_tische': return antwort([tisch])
+      case '/rest/v1/charwali_sitzplaetze': return antwort(amTisch ? sitze : [])
+      case '/rest/v1/charwali_spiele': return antwort(spiel)
+      case '/rest/v1/charwali_spieler_karten': return antwort({ karten, sortier_entwurf: [[], [], [], []] })
+      case '/rest/v1/charwali_profile': return antwort({ spieler_name: namen[0], land_code: 'DE' })
+      case '/rest/v1/spielstaende': return antwort({ spielstand: { token: 100 } })
+      case '/rest/v1/rpc/charwali_training': return antwort({ rest: 10 })
+      case '/rest/v1/rpc/charwali_tischbelegung': return antwort([{ tisch_id: tisch.id, serverzeit: zeit() }])
+      case '/rest/v1/rpc/charwali_tisch_vorschau_aktualisieren': return antwort(null)
+      case '/rest/v1/rpc/charwali_tischlaender': return antwort([])
+      case '/rest/v1/rpc/charwali_ist_administrator': return antwort(admin)
+      case '/rest/v1/rpc/charwali_administration':
+        return antwort({ tische: [], einnahmen: {}, spiele: 0, buchungenAnzahl: 0, buchungen: [] })
+      case '/rest/v1/rpc/charwali_infovideo_status': return antwort({ abschnitt: 0, gewinn: null })
+      case '/rest/v1/rpc/charwali_spiel_aktion':
+        aktionen.push(anfrage.postDataJSON().p_aktion)
+        return antwort({ erfolg: true })
+      case '/rest/v1/charwali_lobby_anzeigen':
+        return antwort(anzeigen.filter((a) => a.aktiv && a.beginn <= zeit() && a.ende > zeit()))
+      case '/rest/v1/charwali_anzeigen': {
+        if (anfrage.method() === 'GET') return antwort(anzeigen)
+        const id = 'anzeige-1'
+        const anzeige = { ...anfrage.postDataJSON(), id }
+        anzeigen = [anzeige]
+        return antwort(anzeige)
+      }
+      default:
+        fremdeAPI.push(pathname)
+        return route.fulfill({ status: 404 })
+    }
+  })
+  const page = await kontext.newPage()
+  page.on('pageerror', (error) => appFehler.push(error.message))
+  await page.goto(app.href)
+  return { page, spiel, aktionen, fremdeAPI }
+}
+
+async function sichtbarkeit(page, selektor) {
+  const fehler = await page.locator(selektor).evaluateAll((elemente) => elemente.flatMap((element) => {
+    const rechteck = element.getBoundingClientRect()
+    const abgeschnitten = rechteck.left < -1 || rechteck.right > innerWidth + 1
+    const zuKlein = element.matches('button.spielkarte') && (rechteck.width < 43 || rechteck.height < 44)
+    return abgeschnitten || zuKlein ? [element.className] : []
+  }))
+  assert.deepEqual(fehler, [])
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1))
+}
+
+try {
+  const kontext = await browser.newContext({ ...devices['Pixel 7'], serviceWorkers: 'block' })
+  const { page, fremdeAPI } = await sitzung(kontext, { admin: true })
+  await button(page, 'Administration').click()
+  await page.getByText('Bezahlte Werbepartner verwalten').click()
+  await page.getByLabel('Name des Werbepartners').fill('Testpartner')
+  await page.getByLabel('HTTPS-Adresse der Medien-Datei').fill('https://example.com/anzeige.svg')
+  await page.getByLabel('YouTube-Kanal oder Internetseite (freiwillig)').fill('https://www.youtube.com/@Testpartner')
+  await page.getByLabel('Beginn der Werbelaufzeit').fill('2020-01-01T10:00')
+  await page.getByLabel('Ende der Werbelaufzeit').fill('2099-01-01T10:00')
+  await page.getByLabel('Anzeige aktivieren').check()
+  await button(page, 'Anzeige speichern').click()
+  const anzeige = page.locator('.lobby-anzeigen article')
+  await anzeige.getByText('Anzeige', { exact: true }).waitFor()
+  assert.equal(await anzeige.getByRole('link').getAttribute('rel'), 'noopener noreferrer')
+  await anzeige.getByRole('img').evaluate((bild) => bild.decode())
+  await sichtbarkeit(page, '.anzeigen-verwaltung input, .lobby-anzeigen img, .charwali button')
+  await page.getByLabel('Kampagne').selectOption('anzeige-1')
+  await page.getByLabel('Medienart').selectOption('video')
+  await page.getByLabel('HTTPS-Adresse der Medien-Datei').fill('https://example.com/spot.mp4')
+  await page.getByLabel('YouTube-Kanal oder Internetseite (freiwillig)').fill('')
+  await button(page, 'Anzeige speichern').click()
+  const video = anzeige.locator('video')
+  await video.waitFor()
+  assert.equal(await video.getAttribute('preload'), 'none')
+  assert.equal(await video.getAttribute('autoplay'), null)
+  assert.equal(await anzeige.getByRole('link').count(), 0)
+  await page.getByLabel('Kampagne').selectOption('anzeige-1')
+  await page.getByLabel('Anzeige aktivieren').uncheck()
+  await button(page, 'Anzeige speichern').click()
+  await anzeige.waitFor({ state: 'detached' })
+  assert.ok(await button(page, 'Werbevideo ansehen · 10 Token').isDisabled())
+  assert.ok(await button(page, 'Werbevideo und Glücksrad').isDisabled())
+  assert.ok(await page.getByText('Dein Guthaben: 100 Token', { exact: true }).isVisible())
+  assert.deepEqual(fremdeAPI, [])
+  await kontext.close()
+  console.log('PASS Anzeigenverwaltung, HTTPS-Medium, Kennzeichnung und Sperre der Werbebelohnungen')
+
+  const profile = [
+    ['Android', devices['Pixel 7'], browser],
+    ['Kompaktes Smartphone', { ...devices['iPhone SE'], viewport: { width: 320, height: 568 } }, safari ?? browser],
+    ['iPhone', devices['iPhone 13'], safari ?? browser],
+    ['Tablet', devices['iPad (gen 7)'], safari ?? browser],
+    ['Windows', { viewport: { width: 1366, height: 768 } }, browser],
+    ['Mac', { viewport: { width: 1440, height: 900 } }, safari ?? browser],
+  ]
+  for (const [name, geraet, engine] of profile) {
+    for (const quer of [false, true]) {
+      const masse = geraet.viewport
+      const breite = quer ? Math.max(masse.width, masse.height) : Math.min(masse.width, masse.height)
+      const hoehe = quer ? Math.min(masse.width, masse.height) : Math.max(masse.width, masse.height)
+      const kontext = await engine.newContext({ ...geraet, serviceWorkers: 'block', viewport: { width: breite, height: hoehe },
+        ...(geraet.screen ? { screen: { width: breite, height: hoehe } } : {}) })
+      const { page, spiel, aktionen, fremdeAPI } = await sitzung(kontext, { amTisch: true })
+      const hand = page.locator('.eigene-hand')
+      try {
+        await hand.locator('button').first().waitFor({ timeout: 10000 })
+      } catch (error) {
+        console.log(name, breite, hoehe, appFehler, fremdeAPI)
+        console.log((await page.locator('body').innerText()).slice(0, 2500))
+        throw error
+      }
+      assert.equal(await hand.locator('button').count(), 13)
+      assert.equal(await page.locator('.tisch .spieler h3').count(), 4)
+      await page.locator('.sortier-countdown').waitFor()
+      await sichtbarkeit(page, '.tisch .spielkarte, .tisch .spieler h3, .tisch .sortier-countdown, .charwali button')
+      assert.equal(await hand.getByLabel('Karten beim Antippen ablegen in').inputValue(), '')
+      await hand.getByLabel('Karten beim Antippen ablegen in').selectOption('2')
+      const karte = hand.locator('button').first()
+      if (geraet.hasTouch) await karte.tap()
+      else await karte.press('Enter')
+      const pack = page.locator('.pack-feld').nth(2)
+      await pack.locator('button.spielkarte').waitFor()
+      await pack.locator('button.spielkarte').click()
+      assert.equal(await hand.locator('button').count(), 13)
+      if (!geraet.hasTouch) {
+        await hand.locator('button').first().dragTo(pack.getByText('Karten hier ablegen'))
+        await pack.locator('button.spielkarte').waitFor()
+        await pack.locator('button.spielkarte').click()
+      }
+
+      spiel.phase = 'runde'
+      spiel.spielstatus.aufdeckReihenfolge = ids
+      spiel.spielstatus.aufdeckenBis = zeit(15000)
+      spiel.spielstatus.aktuelleAufdeckungen = [{ spielerId: ids[2], karten: karten.slice(0, 3) }]
+      await page.getByRole('timer', { name: /Aufdecken:/ }).waitFor()
+      await sichtbarkeit(page, '.tisch .spielkarte, .tisch .spieler h3, .aufdeckuhr, .charwali button')
+      assert.equal(await page.locator('.spieler .spielkarte').count(), 12)
+      const anfrage = page.waitForResponse((response) =>
+        response.url().endsWith('/rpc/charwali_spiel_aktion') &&
+        response.request().postDataJSON().p_aktion === 'aufdecken')
+      await button(page, 'Erste Karte aufdecken').click()
+      assert.ok((await anfrage).ok())
+      assert.ok(aktionen.includes('aufdecken'))
+      assert.deepEqual(fremdeAPI, [])
+      await kontext.close()
+      console.log('PASS', name, quer ? 'Querformat' : 'Hochformat', engine.browserType().name(), breite, hoehe)
+    }
+  }
+
+  const profilOrdner = await mkdtemp(join(tmpdir(), 'charwali-pwa-'))
+  let pwa
+  try {
+    pwa = await chromium.launchPersistentContext(profilOrdner, {
+      executablePath: process.env.CHARWALI_TEST_CHROMIUM ?? '/usr/bin/chromium',
+    })
+    const pagePwa = await pwa.newPage()
+    await pagePwa.goto(app.href)
+    await pagePwa.evaluate(() => navigator.serviceWorker.ready.then(() => null))
+    await pagePwa.waitForFunction(() => navigator.serviceWorker.controller !== null)
+    const cdp = await pwa.newCDPSession(pagePwa)
+    const { installabilityErrors } = await cdp.send('Page.getInstallabilityErrors')
+    assert.deepEqual(installabilityErrors, [])
+    const manifest = await (await pagePwa.request.get(new URL('/manifest.webmanifest', app).href)).json()
+    assert.equal(manifest.display, 'standalone')
+    assert.equal(manifest.name, 'CHARWALI')
+    for (const { src, sizes } of manifest.icons) {
+      const datei = await pagePwa.request.get(new URL(src, app).href)
+      assert.ok(datei.ok())
+      const bild = await datei.body()
+      assert.equal(bild.readUInt32BE(16) + 'x' + bild.readUInt32BE(20), sizes)
+    }
+    await pwa.setOffline(true)
+    await pagePwa.reload()
+    await pagePwa.getByText('Für das Spiel brauchst du eine Internetverbindung.').waitFor()
+    assert.deepEqual(appFehler, [])
+    console.log('PASS PWA-Manifest, Installierbarkeit, Service Worker und Offline-Hinweis')
+  } finally {
+    await pwa?.close()
+    await rm(profilOrdner, { recursive: true, force: true })
+  }
+} finally {
+  await safari?.close()
+  await browser.close()
+}

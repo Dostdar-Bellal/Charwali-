@@ -54,7 +54,11 @@ try {
       }
       case '/auth/v1/logout':
         return route.fulfill({ status: 204 })
+      case '/rest/v1/charwali_anzeigen':
+      case '/rest/v1/charwali_lobby_anzeigen':
       case '/rest/v1/charwali_tische':
+      case '/rest/v1/charwali_sitzplaetze':
+      case '/rest/v1/rpc/charwali_tischbelegung':
         return antwort([])
       case '/rest/v1/charwali_profile':
         if (anfrage.method() !== 'GET') profilSchreibzugriffe.push(anfrage.method())
@@ -80,6 +84,7 @@ try {
         videoFortschritt.set(konto.id, { ...vorher, gewinn: 10 })
         return antwort({ gewinn: 10 })
       }
+      case '/rest/v1/rpc/charwali_training': return antwort({ rest: 10 })
       case '/rest/v1/rpc/charwali_ist_administrator':
         return antwort(konto.admin)
       case '/rest/v1/rpc/charwali_administration':
@@ -256,8 +261,8 @@ try {
   assert.equal(await button('Werbevideo und Glücksrad').isDisabled(), true)
   await warten('Alle 12 Stunden ist ein kostenloser Dreh möglich.')
   await warten('Im Video wird noch die frühere Wartezeit von 24 Stunden genannt. Jetzt gelten 12 Stunden.')
-  await warten('Garantierte 10 Token nach einem Werbevideo · 15 Minuten Wartezeit')
-  await warten('Zusätzlicher Glücksraddreh nach einem Werbevideo · 30 Minuten Wartezeit')
+  await warten('10 Token nach bestätigter Wiedergabe · 15 Minuten Wartezeit')
+  await warten('Zusätzlicher Glücksraddreh nach bestätigter Wiedergabe · 30 Minuten Wartezeit')
   async function youtubeOeffnen(name, ziel) {
     const link = seite.getByRole('link', { name, exact: true })
     assert.equal(await link.getAttribute('href'), ziel)

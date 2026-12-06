@@ -139,3 +139,60 @@
 .charwali-youtube:focus-visible {
   background: #981418;
 }
+
+.anzeigen-verwaltung {
+  max-width: 720px;
+  margin: 1rem auto;
+  padding: 1rem;
+  border: 1px solid #e8ca70;
+  border-radius: 12px;
+}
+.anzeigen-verwaltung summary { min-height: 44px; cursor: pointer; }
+.anzeigen-verwaltung fieldset {
+  display: grid;
+  gap: 0.75rem;
+  min-inline-size: 0;
+  border: 0;
+  padding: 0;
+}
+.anzeigen-verwaltung label {
+  display: grid;
+  gap: 0.25rem;
+  text-align: start;
+}
+.anzeigen-verwaltung :is(input, select) {
+  min-width: 0;
+  width: 100%;
+  min-height: 44px;
+  padding: 0.35rem;
+  font: inherit;
+}
+.anzeigen-verwaltung .anzeigen-aktiv {
+  grid-template-columns: 28px 1fr;
+  align-items: center;
+}
+.lobby-anzeigen {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+}
+.lobby-anzeigen article {
+  min-width: 0;
+  padding: 0.65rem;
+  border: 1px solid #e8ca70;
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+.lobby-anzeigen :is(img, video) {
+  display: block;
+  max-width: 100%;
+  max-height: 280px;
+  margin: 0 auto;
+  border-radius: 6px;
+}
+.lobby-anzeigen a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: #fff0b5;
+}

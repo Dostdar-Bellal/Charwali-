@@ -11,7 +11,13 @@ param(
     [switch]$WartungsfensterBestaetigt,
     [string]$Backup,
     [ValidatePattern('^[0-9a-f]{64}$')][string]$Freigabe,
-    [ValidateRange(0,600)][int]$WarteSekunden = 90
+    [ValidateRange(0,600)][int]$WarteSekunden = 90,
+    [switch]$Docker,
+    [string]$DockerImage = 'postgres:17',
+    [ValidatePattern('^[a-zA-Z0-9][a-zA-Z0-9_.-]*$')][string]$LokalerDbContainer,
+    [string]$TlsCa,
+    [Security.SecureString]$DbPasswort,
+    [ValidatePattern('^[0-9a-f]{64}$')][string]$ErwartetesGuthaben
 )
 
 $ErrorActionPreference = 'Stop'
@@ -41,15 +47,24 @@ if (-not $readOnly -and -not $WartungsfensterBestaetigt) {
 if ($Phase -eq 'TischFreigeben' -and -not $Freigabe) { throw 'Die Pruefsumme aus TischPruefen ist erforderlich.' }
 if ($Phase -ne 'TischFreigeben' -and $Freigabe) { throw 'Eine Pruefsumme ist nur bei TischFreigeben zulaessig.' }
 
-$psql = (Get-Command psql -CommandType Application).Source
+if (($LokalerDbContainer -and -not ($Docker -and $Isoliert)) -or
+    ($Docker -and $Isoliert -and -not $LokalerDbContainer)) {
+    throw 'Fuer lokale Docker-Verbindungen ist ein expliziter Datenbankcontainer erforderlich.'
+}
+if ($ErwartetesGuthaben -and $Phase -ne 'Pruefen') { throw 'Guthabenabgleich nur in Phase Pruefen.' }
+if (($TlsCa -or $DbPasswort) -and -not $Docker) { throw 'TlsCa und DbPasswort sind nur im Docker-Modus verfuegbar.' }
+$backupPath = $null
 if (-not $readOnly -and -not $Isoliert -and $Phase -ne 'WorkerStop') {
     if (-not $Backup -or -not (Test-Path -LiteralPath $Backup -PathType Leaf)) {
         throw 'Lesbares pg_dump-Archiv mit -Backup angeben.'
     }
     $backupPath = (Resolve-Path -LiteralPath $Backup).Path
-    & pg_restore -l $backupPath | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw 'pg_restore kann die Sicherung nicht lesen.' }
-    Write-Host ('Backup SHA256 ' + (Get-FileHash -LiteralPath $backupPath -Algorithm SHA256).Hash)
+}
+if ($Docker) {
+    . (Join-Path $PSScriptRoot 'docker-werkzeuge.ps1')
+    $script:rolloutDocker = (Get-Command docker -CommandType Application -TotalCount 1).Source
+} else {
+    $psql = (Get-Command psql -CommandType Application -TotalCount 1).Source
 }
 
 $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
@@ -64,13 +79,14 @@ function Read-Sql([string]$Name) {
 $psqlArgs = @('-X','--no-password','--set=ON_ERROR_STOP=1','-h',$DbHost,'-p',"$DbPort",
     '-U',$DbUser,'-d',$Datenbank,'-f','-')
 function Invoke-Db([string]$Sql, [switch]$Quiet) {
-    if ($Quiet) {
-        $result = $Sql | & $psql @psqlArgs -qAt
+    $argumente = $psqlArgs
+    if ($Quiet) { $argumente += '-qAt' }
+    if ($Docker) {
+        Invoke-RolloutDocker -Argumente ($dockerPsql + $argumente) -Eingabe $Sql
+    } else {
+        $Sql | & $psql @argumente
         if ($LASTEXITCODE -ne 0) { throw "psql beendet mit Code $LASTEXITCODE. Ablauf gestoppt." }
-        return $result
     }
-    $Sql | & $psql @psqlArgs
-    if ($LASTEXITCODE -ne 0) { throw "psql beendet mit Code $LASTEXITCODE. Ablauf gestoppt." }
 }
 
 $oldOutput = $OutputEncoding
@@ -88,10 +104,47 @@ set timezone = 'UTC';
 set datestyle = 'ISO, YMD';
 set lock_timeout = '5s';
 '@
+$dockerClient = $null
 try {
+    if ($Docker) {
+        $dockerName = 'charwali-pgclient-' + [Guid]::NewGuid().ToString('N')
+        $startArgs = @('run','--rm','-d','--name',$dockerName,'--tmpfs','/tmp:mode=0700')
+        if ($Isoliert) { $startArgs += @('--network',"container:$LokalerDbContainer") }
+        Invoke-RolloutDocker -Argumente ($startArgs + @('--entrypoint','sleep',$DockerImage,'2147483647')) | Out-Null
+        $dockerClient = $dockerName
+        $dockerPsql = @('exec','-i','-e',"PGSSLMODE=$ssl",'-e','PGCLIENTENCODING=UTF8',
+            '-e','PGCONNECT_TIMEOUT=10','-e','PGPASSFILE=/tmp/charwali.pgpass')
+        if (-not $Isoliert) {
+            $ca = '/etc/ssl/certs/ca-certificates.crt'
+            if ($TlsCa) {
+                $ca = '/tmp/charwali-ca.pem'
+                Send-RolloutFile (Resolve-Path -LiteralPath $TlsCa).Path $dockerClient $ca
+            }
+            $dockerPsql += @('-e',"PGSSLROOTCERT=$ca")
+        }
+        if ($DbPasswort -or -not $Isoliert) {
+            Set-DockerPgPass $dockerClient $DbHost $DbPort $Datenbank $DbUser $DbPasswort
+        }
+        $dockerPsql += @($dockerClient,'psql')
+    }
+    if ($backupPath) {
+        if ($Docker) {
+            Send-RolloutFile $backupPath $dockerClient /tmp/charwali.dump
+            Invoke-RolloutDocker -Argumente @('exec',$dockerClient,'pg_restore','-l','/tmp/charwali.dump') | Out-Null
+        } else {
+            & pg_restore -l $backupPath | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw 'pg_restore kann die Sicherung nicht lesen.' }
+        }
+        Write-Host ('Backup SHA256 ' + (Get-FileHash -LiteralPath $backupPath -Algorithm SHA256).Hash)
+    }
     switch ($Phase) {
         'Pruefen' {
-            Invoke-Db ((Read-Sql 'bestand-pruefen'))
+            $pruefung = Read-Sql 'bestand-pruefen'
+            if ($ErwartetesGuthaben) {
+                $abgleich = (Read-Sql 'backup-guthaben').Replace('GUTHABEN_SHA256', $ErwartetesGuthaben)
+                $pruefung = $pruefung.Replace('-- OPTIONALER_GUTHABENABGLEICH', $abgleich)
+            }
+            Invoke-Db $pruefung
         }
         'CronEinrichten' {
             Invoke-Db (@'
@@ -209,6 +262,7 @@ commit;
         }
     }
 } finally {
+    if ($dockerClient) { Remove-RolloutContainer $dockerClient }
     $OutputEncoding = $oldOutput
     $env:PGSSLMODE = $oldSsl
     $env:PGCLIENTENCODING = $oldEncoding

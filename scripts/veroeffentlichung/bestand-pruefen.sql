@@ -13,4 +13,5 @@ select (to_regclass('supabase_migrations.schema_migrations') is not null) as hat
 \else
   select 0 as installierte_migrationen;
 \endif
+-- OPTIONALER_GUTHABENABGLEICH
 commit;

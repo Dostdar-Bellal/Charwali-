@@ -115,12 +115,16 @@ try {
         $dockerPsql = @('exec','-i','-e',"PGSSLMODE=$ssl",'-e','PGCLIENTENCODING=UTF8',
             '-e','PGCONNECT_TIMEOUT=10','-e','PGPASSFILE=/tmp/charwali.pgpass')
         if (-not $Isoliert) {
-            $ca = '/etc/ssl/certs/ca-certificates.crt'
-            if ($TlsCa) {
-                $ca = '/tmp/charwali-ca.pem'
-                Send-RolloutFile (Resolve-Path -LiteralPath $TlsCa).Path $dockerClient $ca
+            . (Join-Path $PSScriptRoot 'docker-tls.ps1')
+            $werkzeugPruefung = 'command -v psql >/dev/null'
+            if ($backupPath) { $werkzeugPruefung += ' && command -v pg_restore >/dev/null' }
+            try {
+                Invoke-RolloutDocker -Argumente @('exec',$dockerClient,'sh','-ec',$werkzeugPruefung)
+            } catch {
+                throw 'Dem Docker-Client fehlen psql oder die fuer diese Phase erforderlichen Backup-Werkzeuge.'
             }
-            $dockerPsql += @('-e',"PGSSLROOTCERT=$ca")
+            $ca = Initialize-DockerRolloutTls $dockerClient $TlsCa
+            $dockerPsql += @('-e',"PGSSLROOTCERT=$ca",'-e','PGGSSENCMODE=disable')
         }
         if ($DbPasswort -or -not $Isoliert) {
             Set-DockerPgPass $dockerClient $DbHost $DbPort $Datenbank $DbUser $DbPasswort
@@ -136,6 +140,13 @@ try {
             if ($LASTEXITCODE -ne 0) { throw 'pg_restore kann die Sicherung nicht lesen.' }
         }
         Write-Host ('Backup SHA256 ' + (Get-FileHash -LiteralPath $backupPath -Algorithm SHA256).Hash)
+    }
+    if ($Docker -and -not $Isoliert) {
+        try {
+            Invoke-Db 'begin read only; select 1; rollback;' -Quiet | Out-Null
+        } catch {
+            throw 'Die lesende TLS-Verbindungspruefung ist fehlgeschlagen. Die PostgreSQL-Meldung oben nennt den Grund. Bei Zeitlimit oder DNS-Fehler Host und Port des Session-Poolers im Dashboard pruefen.'
+        }
     }
     switch ($Phase) {
         'Pruefen' {

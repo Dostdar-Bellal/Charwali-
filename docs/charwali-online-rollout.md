@@ -2,7 +2,7 @@
 
 Ausgangsstand ist `6773873a755abadcb546f8ccfbc94a4d7b50e0b4` mit einem Online-Altbestand ohne versionierte Migrationen. Erwartet werden sechs Guthabenzeilen, 470 Token und die fünf technischen Tische 1 bis 5. Der Ablauf ist für diesen Ausgangsstand ausgelegt. Er verwendet die 31 unveränderten Migrationen und führt kein Deployment aus.
 
-Für Windows PowerShell ohne lokal installierte PostgreSQL-Werkzeuge siehe [Docker-Wiederherstellung und lesende Online-Prüfung](charwali-windows-rollout.md). Die Phasen unten unterstützen zusätzlich `-Docker` mit einem PostgreSQL-Client im Container. In diesem Modus wird das Passwort verdeckt abgefragt, TLS verwendet standardmäßig die vertrauenswürdigen CAs des Clientimages und `-TlsCa` kann eine projektspezifische CA angeben.
+Für Windows PowerShell ohne lokal installierte PostgreSQL-Werkzeuge siehe [Docker-Wiederherstellung und lesende Online-Prüfung](charwali-windows-rollout.md). Die Phasen unten unterstützen zusätzlich `-Docker` mit einem PostgreSQL-Client im Container. In diesem Modus wird das Passwort verdeckt abgefragt, TLS verwendet das vorhandene CA-Bundle des Images oder den vertrauenswürdigen Zertifikatsspeicher des Hosts. Mit `-TlsCa` lässt sich ein vertrauenswürdiges projektspezifisches Bundle angeben.
 
 ## Vorbereitung
 

@@ -16,7 +16,9 @@ Der Restore prüft die Erweiterungsliste des Archivs gegen das lokale Image und 
 .\scripts\veroeffentlichung\Test-CharwaliWindowsRollout.ps1 -OnlineProjekt '<projektreferenz>' -DbHost '<session-pooler-host>'
 ```
 
-Mit `-TlsCa C:\Pfad\ca.pem` kann eine projektspezifische vertrauenswürdige CA verwendet werden. Sonst verwendet der Client den CA-Speicher seines Docker-Images. Die Hostnamenprüfung bleibt in beiden Fällen aktiv. Das Passwort wird weder als Docker-Befehlsargument noch als Umgebungsvariable übergeben. Die temporäre Passwortdatei liegt im Arbeitsspeicher-Dateisystem des Clients und hat den Modus 0600.
+Mit `-TlsCa C:\Pfad\ca.pem` kann eine projektspezifische vertrauenswürdige CA verwendet werden. Ohne diese Option sucht der Client zuerst nach einem CA-Bundle an den üblichen Stellen im Docker-Image. Fehlt es, verwendet er unter Windows die vertrauenswürdigen Stammzertifikate des Benutzers und des Computers und schließt ausdrücklich gesperrte Zertifikate aus. Auf anderen Hosts verwendet er ein vorhandenes System-Bundle. TLS mit `verify-full` und die Hostnamenprüfung bleiben in allen Fällen aktiv. Das Passwort wird weder als Docker-Befehlsargument noch als Umgebungsvariable übergeben. Die temporäre Passwortdatei liegt im Arbeitsspeicher-Dateisystem des Clients und hat den Modus 0600.
+
+Alle Online-Phasen prüfen zuerst die benötigten Clientwerkzeuge und führen eine kurze lesende Verbindungsprüfung durch. Sie prüft DNS-Auflösung, Erreichbarkeit, TLS und Anmeldung, bevor die jeweilige Phase beginnt.
 
 Weitere Optionen:
 

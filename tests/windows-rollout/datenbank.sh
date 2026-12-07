@@ -9,6 +9,8 @@ network="charwali-windows-test-$$"
 image=${CHARWALI_TEST_IMAGE:-postgres:17-alpine}
 project=abcdefghijklmnopqrst
 fake_host="db.$project.supabase.co"
+pooler_host=aws-0-eu-central-1.pooler.supabase.com
+wrong_host=aws-1-eu-central-1.pooler.supabase.com
 test_password='Synthetic:pass\word'
 trap '"$docker_bin" rm -fv "$db" >/dev/null 2>&1 || true; "$docker_bin" network rm "$network" >/dev/null 2>&1 || true; rm -rf "$tmp"' EXIT
 
@@ -16,13 +18,14 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=Charwali isolated t
   -keyout "$tmp/ca.key" -out "$tmp/ca.crt" >/dev/null 2>&1
 openssl req -new -newkey rsa:2048 -nodes -subj "/CN=$fake_host" \
   -keyout "$tmp/server.key" -out "$tmp/server.csr" >/dev/null 2>&1
-printf 'subjectAltName=DNS:%s\nextendedKeyUsage=serverAuth\n' "$fake_host" >"$tmp/tls.ext"
+printf 'subjectAltName=DNS:%s,DNS:%s\nextendedKeyUsage=serverAuth\n' "$fake_host" "$pooler_host" >"$tmp/tls.ext"
 openssl x509 -req -in "$tmp/server.csr" -CA "$tmp/ca.crt" -CAkey "$tmp/ca.key" -CAcreateserial \
   -days 1 -extfile "$tmp/tls.ext" -out "$tmp/server.crt" >/dev/null 2>&1
 
 # Test-DNS mit Supabase-förmigem Namen ausschließlich in einem internen Docker-Netz.
 "$docker_bin" network create --internal "$network" >/dev/null
 "$docker_bin" run --rm -d --name "$db" --network "$network" --network-alias "$fake_host" \
+  --network-alias "$pooler_host" --network-alias "$wrong_host" \
   -e "POSTGRES_PASSWORD=$test_password" -e POSTGRES_HOST_AUTH_METHOD=scram-sha-256 \
   --entrypoint sleep "$image" 2147483647 >/dev/null
 "$docker_bin" cp "$tmp/server.key" "$db:/tmp/server.key"
@@ -47,6 +50,8 @@ create extension hstore;
 create extension pg_stat_statements;
 create extension pgcrypto;
 create extension "uuid-ossp";
+create role "postgres.abcdefghijklmnopqrst" login password 'Synthetic:pass\word';
+grant select on public.spielstaende, public.charwali_tische to "postgres.abcdefghijklmnopqrst";
 create role charwali_archiv_leser;
 create role "Charwali Archiv Eigentum";
 create table public.archiv_probe (notiz hstore);
@@ -92,6 +97,15 @@ cat >"$tmp/bin/docker" <<'WRAPPER'
 set -euo pipefail
 if [[ "${1:-}" == run && "$*" == *charwali-pgclient-* ]]; then
   shift
+  if [[ "${CHARWALI_TEST_BUNDLE:-}" ]]; then
+    client=$("$CHARWALI_TEST_DOCKER" run --network "$CHARWALI_TEST_NETWORK" "$@")
+    "$CHARWALI_TEST_DOCKER" exec "$client" sh -ec 'rm -f /etc/ssl/certs/ca-certificates.crt /etc/pki/tls/certs/ca-bundle.crt /etc/ssl/cert.pem /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem'
+    if [[ "$CHARWALI_TEST_BUNDLE" == alternative ]]; then
+      "$CHARWALI_TEST_DOCKER" exec -i "$client" sh -ec 'mkdir -p /etc/pki/tls/certs; cat > /etc/pki/tls/certs/ca-bundle.crt' <"$CHARWALI_TEST_CA"
+    fi
+    printf '%s\n' "$client"
+    exit
+  fi
   exec "$CHARWALI_TEST_DOCKER" run --network "$CHARWALI_TEST_NETWORK" "$@"
 fi
 if [[ "${1:-}" == rm && "${4:-}" == charwali-restore-* ]]; then
@@ -143,7 +157,9 @@ fi
 if [[ "${CHARWALI_TEST_VAULT:-0}" == 1 ]]; then
   abbruch 'Fehlende Erweiterungen im lokalen Restore-Image: supabase_vault' -NurWiederherstellung -RestoreImage postgres:17-alpine
 fi
-abbruch 'certificate verify failed' -OhneCa
+CHARWALI_TEST_BUNDLE=alternative run -Pooler
+CHARWALI_TEST_BUNDLE=leer abbruch 'certificate verify failed' -OhneCa
+abbruch 'does not match host name' -FalscherHostname
 abbruch 'archive' -MitTls -Backup "$tmp/defekt.dump"
 "$docker_bin" exec "$db" psql -X -U postgres -v ON_ERROR_STOP=1 -q -c \
   "update public.spielstaende set spielstand=spielstand||'{\"marker\":42}' where id=1"

@@ -143,7 +143,7 @@ async function platzBesetzen(index) {
   const { id } = user
   assert.match(id, /^[0-9a-f-]{36}$/)
   sql(`insert into charwali_profile values ('${id}',${quotes(name)});
-    insert into spielstaende values ('${id}','{"token":100,"testfeld":"bleibt"}',now())`)
+    update spielstaende set spielstand=jsonb_set(spielstand,'{testfeld}','"bleibt"') where id='${id}'`)
   const context = await browser.newContext()
   const page = await context.newPage()
   const realtime = { anzahl: 0 }
@@ -159,7 +159,12 @@ async function platzBesetzen(index) {
   await page.getByPlaceholder('E-Mail').fill(email)
   await page.getByPlaceholder('Passwort').fill(password)
   await klick(page, 'Anmelden')
-  await page.getByRole('button', { name: /Tisch 1-A/ }).waitFor()
+  try {
+    await page.getByRole('button', { name: /Tisch 1-A/ }).waitFor()
+  } catch (error) {
+    console.error(await page.locator('main').innerText())
+    throw error
+  }
   for (const tisch of [1, 2]) {
     assert.ok(await page.getByRole('button', { name: new RegExp(`Tisch ${tisch}-A`) }).isDisabled())
   }
@@ -169,7 +174,7 @@ async function platzBesetzen(index) {
   await klick(page, 'Bereit')
 }
 
-try {
+testlauf: try {
   for (let index = 0; index < 4; index++) await platzBesetzen(index)
   const ids = await Promise.all(spieler.map(({ page }) => page.evaluate(() => {
     const key = Object.keys(sessionStorage).find((key) => key.endsWith('-auth-token'))
@@ -231,6 +236,15 @@ try {
   await klick(aussteiger.page, 'Neues Spiel – Lobby')
   await warteAuf(() => spiel().phase === 'bereit', 'Freier Sitz nach Spielerwechsel')
   assert.equal(spiel().kartengeber_id, geber)
+  if (process.argv.includes('--normale-hand')) {
+    await klick(aussteiger.page, 'Tisch 3-A')
+    await klick(aussteiger.page, 'Spiel betreten')
+    await warteAuf(() => sql(`select count(*) from charwali_sitzplaetze
+      where tisch_id='${tableId}' and spieler_id='${aussteiger.id}'`) === '1', 'Erneuter Beitritt desselben Spielers')
+    geld(396, 0, 4)
+    console.log('Vier Chromium-Sitzungen: normale Hand, vier Runden, Gebühren, Lobby und erneuter Beitritt geprüft.')
+    break testlauf
+  }
   await aussteiger.page.context().close()
   spieler.splice(spieler.indexOf(aussteiger), 1)
   await Promise.all(spieler.map(({ page }) => klick(page, 'Bereit')))

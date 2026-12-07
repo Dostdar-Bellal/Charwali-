@@ -6,7 +6,7 @@ pwsh_bin=${CHARWALI_PWSH:-pwsh}
 tmp=$(mktemp -d)
 db="charwali-windows-fixture-$$"
 network="charwali-windows-test-$$"
-image=postgres:17-alpine
+image=${CHARWALI_TEST_IMAGE:-postgres:17-alpine}
 project=abcdefghijklmnopqrst
 fake_host="db.$project.supabase.co"
 test_password='Synthetic:pass\word'
@@ -43,7 +43,17 @@ insert into public.spielstaende select i,jsonb_build_object('token',token,'marke
 from (values (1,75),(2,50),(3,75),(4,70),(5,100),(6,100)) as x(i,token);
 create table public.charwali_tische (id bigint primary key);
 insert into public.charwali_tische select generate_series(1,5);
+create extension hstore;
+create role charwali_archiv_leser;
+create role "Charwali Archiv Eigentum";
+create table public.archiv_probe (notiz hstore);
+insert into public.archiv_probe values ('typ=>test');
+alter table public.archiv_probe owner to "Charwali Archiv Eigentum";
+grant select on public.archiv_probe to charwali_archiv_leser;
 SQL
+if [[ "${CHARWALI_TEST_VAULT:-0}" == 1 ]]; then
+  "$docker_bin" exec "$db" psql -X -U postgres -v ON_ERROR_STOP=1 -c 'create extension supabase_vault'
+fi
 "$docker_bin" exec "$db" pg_dump -U postgres -Fc postgres >"$tmp/charwali backup.dump"
 printf 'defekt\n' >"$tmp/defekt.dump"
 
@@ -56,6 +66,18 @@ if [[ "${1:-}" == run && "$*" == *charwali-pgclient-* ]]; then
   shift
   exec "$CHARWALI_TEST_DOCKER" run --network "$CHARWALI_TEST_NETWORK" "$@"
 fi
+if [[ "${1:-}" == rm && "${3:-}" == charwali-restore-* ]]; then
+  restore=$3
+  result=$("$CHARWALI_TEST_DOCKER" exec "$restore" psql -X -U postgres -h 127.0.0.1 \
+    -d charwali_backup_test -Atqc "select to_regclass('public.archiv_probe') is not null" 2>/dev/null || true)
+  if [[ "$result" == t ]]; then
+    "$CHARWALI_TEST_DOCKER" exec "$restore" psql -X -U postgres -h 127.0.0.1 \
+      -d charwali_backup_test -Atqc "select
+        (select pg_get_userbyid(relowner)='Charwali Archiv Eigentum' from pg_class where oid='public.archiv_probe'::regclass)
+        and has_table_privilege('charwali_archiv_leser','public.archiv_probe','select')
+        and (select notiz->'typ'='test' from public.archiv_probe)" >>"$CHARWALI_TEST_ARCHIV_NACHWEIS"
+  fi
+fi
 exec "$CHARWALI_TEST_DOCKER" "$@"
 WRAPPER
 chmod +x "$tmp/bin/docker"
@@ -64,6 +86,7 @@ export CHARWALI_TEST_DOCKER="$docker_bin" CHARWALI_TEST_NETWORK="$network"
 export CHARWALI_TEST_BACKUP="$tmp/charwali backup.dump" CHARWALI_TEST_CA="$tmp/ca.crt"
 export CHARWALI_TEST_DB_PASSWORD="$test_password"
 export CHARWALI_TEST_PROJECT="$project" CHARWALI_TEST_DOCKER_IMAGE="$image"
+export CHARWALI_TEST_SOURCE="$db" CHARWALI_TEST_ARCHIV_NACHWEIS="$tmp/archiv.log"
 export LC_ALL=C.UTF-8
 run() {
   "$pwsh_bin" -NoLogo -NoProfile -File tests/windows-rollout/ablauf.ps1 "$@"
@@ -77,6 +100,10 @@ abbruch() {
 }
 run -NurWiederherstellung
 run -MitTls
+[[ -s "$tmp/archiv.log" ]] && ! grep -vxq t "$tmp/archiv.log"
+if [[ "${CHARWALI_TEST_VAULT:-0}" == 1 ]]; then
+  abbruch 'Fehlende Erweiterungen im lokalen Restore-Image: supabase_vault' -NurWiederherstellung -RestoreImage postgres:17-alpine
+fi
 abbruch 'certificate verify failed' -OhneCa
 abbruch 'archive' -MitTls -Backup "$tmp/defekt.dump"
 "$docker_bin" exec "$db" psql -X -U postgres -v ON_ERROR_STOP=1 -q -c \

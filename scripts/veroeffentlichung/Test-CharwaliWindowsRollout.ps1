@@ -8,6 +8,7 @@ param(
     [Security.SecureString]$DbPasswort,
     [string]$DockerImage = 'postgres:17',
     [string]$RestoreImage,
+    [string]$SupabaseContainer = 'supabase_db_Charwali-Online-Test',
     [switch]$NurWiederherstellung
 )
 
@@ -21,56 +22,43 @@ if (-not $NurWiederherstellung) {
         $DbUser = "postgres.$OnlineProjekt"
     } else { throw 'Direkte Projektadresse oder Session-Pooler auf Port 5432 angeben.' }
 }
-if (-not $RestoreImage) { $RestoreImage = $DockerImage }
 if (-not (Test-Path -LiteralPath $Backup -PathType Leaf)) { throw 'Sicherungsdatei fehlt.' }
 $backupPath = (Resolve-Path -LiteralPath $Backup).Path
 . (Join-Path $PSScriptRoot 'docker-werkzeuge.ps1')
+. (Join-Path $PSScriptRoot 'restore-supabase.ps1')
 $script:rolloutDocker = (Get-Command docker -CommandType Application -TotalCount 1).Source
 
 $oldEncoding = $OutputEncoding
 $OutputEncoding = New-Object Text.UTF8Encoding($false, $true)
 $restore = $null
 try {
+    $imageId = Get-RestoreImageId $RestoreImage $SupabaseContainer
+    if ($imageId -cnotmatch '^sha256:[0-9a-f]{64}$') { throw 'Keine eindeutige lokale Image-ID ermittelt.' }
     $dockerName = 'charwali-restore-' + [Guid]::NewGuid().ToString('N')
-    # Fresh cluster in RAM, with no network or access to existing Docker volumes.
-    $startArgs = @('run','--rm','-d','--name',$dockerName,'--network','none',
-        '--tmpfs','/var/lib/postgresql/data','--tmpfs','/tmp','-e','PGDATA=/var/lib/postgresql/data',
-        '-e','POSTGRES_HOST_AUTH_METHOD=trust',$RestoreImage,'-c','listen_addresses=127.0.0.1')
+    $startArgs = @('run','--rm','-d','--name',$dockerName,'--network','none','--pull','never',
+        '--no-healthcheck','--tmpfs','/tmp','--tmpfs','/var/lib/postgresql/data',
+        '--entrypoint','sleep',$imageId,'2147483647')
     Invoke-RolloutDocker -Argumente $startArgs | Out-Null
     $restore = $dockerName
+    Send-RolloutFile $backupPath $restore /tmp/charwali.dump
+    $toc = Invoke-RolloutDocker -Argumente @('exec','-e','LC_ALL=C',$restore,'pg_restore','-l','/tmp/charwali.dump')
+    $erweiterungen = @(foreach ($zeile in $toc) {
+        if ($zeile -cmatch '^\s*\d+;\s+\d+\s+\d+\s+EXTENSION\s+-\s+(\S+)\s*$') { $Matches[1] }
+    })
+    $vorhanden = Invoke-RolloutDocker -Argumente @('exec',$restore,'sh','-ec',
+        'for f in $(pg_config --sharedir)/extension/*.control; do basename $f .control; done')
+    $fehlend = @($erweiterungen | Where-Object { $_ -cnotin $vorhanden })
+    if ($fehlend) { throw "Fehlende Erweiterungen im lokalen Restore-Image: $($fehlend -join ', ')" }
+    Write-Host "Archiv-Erweiterungen: $($erweiterungen -join ', ')"
+    Initialize-RestoreServer $restore $erweiterungen
     $db = @('exec','-i',$restore,'psql','-X','--no-password','-h','127.0.0.1','-U','postgres','-v','ON_ERROR_STOP=1','-qAt')
-    $bereit = $false
-    for ($i = 0; $i -lt 60; $i++) {
-        $test = & $script:rolloutDocker exec $restore pg_isready -q -h 127.0.0.1 -U postgres 2>$null
-        if ($LASTEXITCODE -eq 0) { $bereit = $true; break }
-        Start-Sleep -Seconds 1
-    }
-    if (-not $bereit) { throw 'Der isolierte PostgreSQL-Container wurde nicht bereit.' }
     $version = Invoke-RolloutDocker -Argumente ($db + @('-d','postgres','-c','show server_version_num'))
     if ($version -notmatch '^17[0-9]{4}$') { throw 'Fuer den Wiederherstellungstest wird PostgreSQL 17 erwartet.' }
 
-    $rollen = @'
-do $$
-declare rolle text;
-begin
-  foreach rolle in array array['anon','authenticated','service_role','authenticator','dashboard_user',
-    'supabase_admin','supabase_auth_admin','supabase_storage_admin','supabase_realtime_admin',
-    'supabase_functions_admin','supabase_read_only_user','supabase_replication_admin','supabase_etl_admin','pgbouncer']
-  loop
-    if not exists (select from pg_roles where rolname=rolle) then
-      execute format('create role %I nologin',rolle);
-    end if;
-  end loop;
-end
-$$;
-create database charwali_backup_test template template0;
-'@
-    Invoke-RolloutDocker -Argumente ($db + @('-d','postgres','-f','-')) -Eingabe $rollen
-    Send-RolloutFile $backupPath $restore /tmp/charwali.dump
-    Invoke-RolloutDocker -Argumente @('exec',$restore,'pg_restore','-l','/tmp/charwali.dump') | Out-Null
-    Invoke-RolloutDocker -Argumente @('exec',$restore,'pg_restore','--exit-on-error','--single-transaction',
-        '--no-owner','--no-acl','--no-tablespaces','--no-password','-h','127.0.0.1','-U','postgres',
-        '-d','charwali_backup_test','/tmp/charwali.dump')
+    $restoreArgs = @('--no-password','-h','127.0.0.1','-U','postgres','-d','charwali_backup_test','/tmp/charwali.dump')
+    Test-RestoreSchema $restore $db $restoreArgs
+    Invoke-RolloutDocker -Argumente ($db + @('-d','postgres','-c','create database charwali_backup_test template template0'))
+    Invoke-RolloutDocker -Argumente (@('exec',$restore,'pg_restore','--exit-on-error','--single-transaction') + $restoreArgs)
 
     $pruefung = @'
 begin isolation level repeatable read read only;

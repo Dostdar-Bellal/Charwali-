@@ -1,0 +1,216 @@
+[CmdletBinding()]
+param(
+    [ValidateSet('Pruefen','CronEinrichten','Migrieren','TischPruefen','TischFreigeben','WorkerStart','WorkerStop','Abnahme')]
+    [string]$Phase = 'Pruefen',
+    [Parameter(Mandatory)][string]$DbHost,
+    [ValidateRange(1,65535)][int]$DbPort = 5432,
+    [ValidatePattern('^[a-zA-Z0-9_]+$')][string]$Datenbank = 'postgres',
+    [ValidatePattern('^[a-zA-Z0-9_.-]+$')][string]$DbUser = 'postgres',
+    [string]$OnlineProjekt,
+    [switch]$Isoliert,
+    [switch]$WartungsfensterBestaetigt,
+    [string]$Backup,
+    [ValidatePattern('^[0-9a-f]{64}$')][string]$Freigabe,
+    [ValidateRange(0,600)][int]$WarteSekunden = 90
+)
+
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+$readOnly = $Phase -in @('Pruefen','TischPruefen','Abnahme')
+foreach ($name in @('PGSERVICE','PGHOSTADDR','PGOPTIONS')) {
+    if ([Environment]::GetEnvironmentVariable($name)) { throw "$name darf fuer diesen Lauf nicht gesetzt sein." }
+}
+if ($Isoliert) {
+    if ($DbHost -notin @('127.0.0.1','::1') -or $OnlineProjekt) {
+        throw 'Isolierte Tests erfordern einen expliziten Loopback-Host.'
+    }
+    $ssl = 'disable'
+} else {
+    if ($OnlineProjekt -cnotmatch '^[a-z0-9]{20}$') { throw 'Supabase-Projektreferenz angeben.' }
+    $direkt = $DbHost -ceq "db.$OnlineProjekt.supabase.co" -and $DbUser -ceq 'postgres'
+    $pooler = $DbHost -cmatch '^aws-[0-9]+-[a-z0-9-]+\.pooler\.supabase\.com$' -and
+        $DbUser -ceq "postgres.$OnlineProjekt" -and $DbPort -eq 5432
+    if (-not ($direkt -or $pooler) -or $Datenbank -ne 'postgres') {
+        throw 'Erwartet wird die direkte Projektadresse oder der Session-Pooler des angegebenen Projekts.'
+    }
+    $ssl = 'verify-full'
+}
+if (-not $readOnly -and -not $WartungsfensterBestaetigt) {
+    throw 'Schreibende Phasen erfordern -WartungsfensterBestaetigt.'
+}
+if ($Phase -eq 'TischFreigeben' -and -not $Freigabe) { throw 'Die Pruefsumme aus TischPruefen ist erforderlich.' }
+if ($Phase -ne 'TischFreigeben' -and $Freigabe) { throw 'Eine Pruefsumme ist nur bei TischFreigeben zulaessig.' }
+
+$psql = (Get-Command psql -CommandType Application).Source
+if (-not $readOnly -and -not $Isoliert -and $Phase -ne 'WorkerStop') {
+    if (-not $Backup -or -not (Test-Path -LiteralPath $Backup -PathType Leaf)) {
+        throw 'Lesbares pg_dump-Archiv mit -Backup angeben.'
+    }
+    $backupPath = (Resolve-Path -LiteralPath $Backup).Path
+    & pg_restore -l $backupPath | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'pg_restore kann die Sicherung nicht lesen.' }
+    Write-Host ('Backup SHA256 ' + (Get-FileHash -LiteralPath $backupPath -Algorithm SHA256).Hash)
+}
+
+$root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
+$utf8 = New-Object Text.UTF8Encoding($false, $true)
+function Read-Utf8([string]$Path) {
+    [IO.File]::ReadAllText($Path, $utf8).Replace("`r`n", "`n")
+}
+function Read-Sql([string]$Name) {
+    Read-Utf8 (Join-Path $PSScriptRoot "$Name.sql")
+}
+
+$psqlArgs = @('-X','--no-password','--set=ON_ERROR_STOP=1','-h',$DbHost,'-p',"$DbPort",
+    '-U',$DbUser,'-d',$Datenbank,'-f','-')
+function Invoke-Db([string]$Sql, [switch]$Quiet) {
+    if ($Quiet) {
+        $result = $Sql | & $psql @psqlArgs -qAt
+        if ($LASTEXITCODE -ne 0) { throw "psql beendet mit Code $LASTEXITCODE. Ablauf gestoppt." }
+        return $result
+    }
+    $Sql | & $psql @psqlArgs
+    if ($LASTEXITCODE -ne 0) { throw "psql beendet mit Code $LASTEXITCODE. Ablauf gestoppt." }
+}
+
+$oldOutput = $OutputEncoding
+$oldSsl = $env:PGSSLMODE
+$oldEncoding = $env:PGCLIENTENCODING
+$oldTimeout = $env:PGCONNECT_TIMEOUT
+$OutputEncoding = $utf8
+$env:PGSSLMODE = $ssl
+$env:PGCLIENTENCODING = 'UTF8'
+$env:PGCONNECT_TIMEOUT = '10'
+$sessionSql = @'
+set search_path = pg_catalog, public, pg_temp;
+set row_security = off;
+set timezone = 'UTC';
+set datestyle = 'ISO, YMD';
+set lock_timeout = '5s';
+'@
+try {
+    switch ($Phase) {
+        'Pruefen' {
+            Invoke-Db ((Read-Sql 'bestand-pruefen'))
+        }
+        'CronEinrichten' {
+            Invoke-Db (@'
+begin;
+do $$
+begin
+  if not exists (select from pg_available_extensions where name='pg_cron')
+    or current_setting('shared_preload_libraries') !~ '(^|[,[:space:]])pg_cron([,[:space:]]|$)'
+  then raise exception 'pg_cron muss von der Plattform bereitgestellt und vorgeladen werden.'; end if;
+end $$;
+create extension if not exists pg_cron;
+do $$
+begin
+  if current_setting('cron.database_name',true) is distinct from current_database()
+    or current_setting('cron.log_run',true) is distinct from 'on'
+  then raise exception 'pg_cron-Zieldatenbank oder Ausfuehrungsprotokoll falsch konfiguriert.'; end if;
+end $$;
+commit;
+'@)
+        }
+        'Migrieren' {
+            $directory = Join-Path $root 'supabase/migrations'
+            $files = @(Get-ChildItem -LiteralPath $directory -Filter '*.sql' -File | Sort-Object Name)
+            $manifest = @(Get-Content -LiteralPath (Join-Path $PSScriptRoot 'migrationen.sha256'))
+            if ($files.Count -ne 31 -or $manifest.Count -ne 31) { throw 'Genau 31 bekannte Migrationen erforderlich.' }
+            $sql = New-Object 'System.Collections.Generic.List[string]'
+            $sql.Add("begin;`n$sessionSql")
+            $sql.Add((Read-Sql 'altbestand'))
+            $sql.Add(@'
+create schema if not exists supabase_migrations;
+create table if not exists supabase_migrations.schema_migrations (version text primary key);
+lock table supabase_migrations.schema_migrations in share row exclusive mode nowait;
+do $$
+begin
+  if exists (select from supabase_migrations.schema_migrations) then
+    raise exception 'Migrationstabelle ist nicht leer. Dieser Ablauf ist fuer einen unversionierten Altbestand.';
+  end if;
+end $$;
+alter table supabase_migrations.schema_migrations
+  add column if not exists name text, add column if not exists statements text[];
+'@)
+            $hasher = [Security.Cryptography.SHA256]::Create()
+            try {
+                for ($i = 0; $i -lt $files.Count; $i++) {
+                    $file = $files[$i]
+                    $source = Read-Utf8 $file.FullName
+                    $hash = [BitConverter]::ToString($hasher.ComputeHash($utf8.GetBytes($source))).Replace('-','').ToLowerInvariant()
+                    if ($manifest[$i] -cne "$hash  $($file.Name)" -or
+                        $file.BaseName -cnotmatch '^(\d{12})_([a-z0-9_]+)$') {
+                        throw "Migration fehlt, wurde veraendert oder steht in falscher Reihenfolge: $($file.Name)"
+                    }
+                    $version = $Matches[1]; $name = $Matches[2]
+                    if ($source -cnotmatch '(?s)\Abegin;\n(.*)\ncommit;\s*\z') {
+                        throw "Unerwartete Transaktionsgrenzen: $($file.Name)"
+                    }
+                    $body = $Matches[1]
+                    $tag = '$charwali_rollout_' + $version + '$'
+                    if ($body.Contains($tag)) { throw 'SQL-Delimiter kollidiert mit Migration.' }
+                    $sql.Add("\echo $($file.Name)")
+                    $sql.Add($body)
+                    $sql.Add("insert into supabase_migrations.schema_migrations(version,name,statements) values ('$version','$name',array[$tag$body$tag]);")
+                }
+            } finally { $hasher.Dispose() }
+            $sql.Add((Read-Sql 'nach-migration'))
+            $sql.Add((Read-Sql 'checks'))
+            $sql.Add('commit;')
+            Invoke-Db ($sql -join "`n")
+        }
+        { $_ -in @('TischPruefen','TischFreigeben') } {
+            $maintenance = Read-Utf8 (Join-Path $root 'supabase/wartung/202612070003_charwali_altblockaden_freigeben.sql')
+            $marker = 'set local datestyle = ''ISO, YMD'';'
+            if (-not $maintenance.Contains($marker)) { throw 'Unerwarteter Aufbau des Wartungsskripts.' }
+            $walletLock = if ($Phase -eq 'TischFreigeben') {
+                'lock table public.spielstaende in share row exclusive mode nowait;'
+            } else { '' }
+            $guard = (Read-Sql 'checks') + "`n" + (Read-Sql 'guthaben-check') + @'
+
+do $$
+begin
+  if exists (select from cron.job where jobname like 'charwali-%' and active) then
+    raise exception 'CHARWALI-Worker muessen bis zur Tischfreigabe pausieren.';
+  end if;
+end $$;
+'@
+            $maintenance = $maintenance.Replace($marker, "$marker`n$walletLock`n$guard")
+            if ($Freigabe) { $maintenance = "\set freigabe $Freigabe`n$maintenance" }
+            Invoke-Db $maintenance
+        }
+        'WorkerStart' {
+            Invoke-Db (("begin;`n$sessionSql`nlock table public.spielstaende in share row exclusive mode nowait;`n") +
+                (Read-Sql 'checks') + (Read-Sql 'guthaben-check') + (Read-Sql 'worker-start'))
+        }
+        'WorkerStop' {
+            Invoke-Db ("begin;`n$sessionSql`n" + @'
+
+select cron.alter_job(jobid,active=>false) from cron.job
+where jobname in ('charwali-fristen','charwali-tischreserve','charwali-kommunikation-loeschen')
+  and database=current_database() and username=current_user and active;
+update charwali_rollout.guthaben set workerstart=null;
+commit;
+'@)
+        }
+        'Abnahme' {
+            Invoke-Db ("begin read only;`n$sessionSql`n" + (Read-Sql 'checks') + "commit;")
+            $abnahme = Read-Sql 'abnahme'
+            $ende = [DateTime]::UtcNow.AddSeconds($WarteSekunden)
+            do {
+                if ((Invoke-Db $abnahme -Quiet) -eq 'ok') {
+                    Write-Host 'Drei aktive Worker mit protokolliertem Erfolg seit dem Start.'
+                    return
+                }
+                if ([DateTime]::UtcNow -lt $ende) { Start-Sleep -Seconds 2 }
+            } while ([DateTime]::UtcNow -lt $ende)
+            throw 'Innerhalb der Frist fehlt ein erfolgreicher Lauf oder ein letzter Joblauf war fehlerhaft.'
+        }
+    }
+} finally {
+    $OutputEncoding = $oldOutput
+    $env:PGSSLMODE = $oldSsl
+    $env:PGCLIENTENCODING = $oldEncoding
+    $env:PGCONNECT_TIMEOUT = $oldTimeout
+}

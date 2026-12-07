@@ -36,7 +36,7 @@ try {
     if ($imageId -cnotmatch '^sha256:[0-9a-f]{64}$') { throw 'Keine eindeutige lokale Image-ID ermittelt.' }
     $dockerName = 'charwali-restore-' + [Guid]::NewGuid().ToString('N')
     $startArgs = @('run','--rm','-d','--name',$dockerName,'--network','none','--pull','never',
-        '--no-healthcheck','--tmpfs','/tmp','--tmpfs','/var/lib/postgresql/data',
+        '--no-healthcheck','--label','io.charwali.restore=isolated','--tmpfs','/tmp','--tmpfs','/var/lib/postgresql/data',
         '--entrypoint','sleep',$imageId,'2147483647')
     Invoke-RolloutDocker -Argumente $startArgs | Out-Null
     $restore = $dockerName
@@ -56,6 +56,7 @@ try {
     if ($version -notmatch '^17[0-9]{4}$') { throw 'Fuer den Wiederherstellungstest wird PostgreSQL 17 erwartet.' }
 
     $restoreArgs = @('--no-password','-h','127.0.0.1','-U','postgres','-d','charwali_backup_test','/tmp/charwali.dump')
+    Add-RestoreEventTriggerOwners $restore $db $toc
     Test-RestoreSchema $restore $db $restoreArgs
     Invoke-RolloutDocker -Argumente ($db + @('-d','postgres','-c','create database charwali_backup_test template template0'))
     Invoke-RolloutDocker -Argumente (@('exec',$restore,'pg_restore','--exit-on-error','--single-transaction') + $restoreArgs)

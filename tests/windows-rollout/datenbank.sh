@@ -44,12 +44,40 @@ from (values (1,75),(2,50),(3,75),(4,70),(5,100),(6,100)) as x(i,token);
 create table public.charwali_tische (id bigint primary key);
 insert into public.charwali_tische select generate_series(1,5);
 create extension hstore;
+create extension pg_stat_statements;
+create extension pgcrypto;
+create extension "uuid-ossp";
 create role charwali_archiv_leser;
 create role "Charwali Archiv Eigentum";
 create table public.archiv_probe (notiz hstore);
 insert into public.archiv_probe values ('typ=>test');
 alter table public.archiv_probe owner to "Charwali Archiv Eigentum";
 grant select on public.archiv_probe to charwali_archiv_leser;
+create role supabase_admin superuser nologin;
+create role "Charwali Trigger Owner" superuser nologin;
+create function public.archiv_event_test() returns event_trigger language plpgsql as $$begin end$$;
+create event trigger issue_graphql_placeholder on ddl_command_end execute function public.archiv_event_test();
+create event trigger issue_pg_cron_access on ddl_command_end execute function public.archiv_event_test();
+create event trigger issue_pg_graphql_access on ddl_command_end execute function public.archiv_event_test();
+create event trigger issue_pg_net_access on ddl_command_end execute function public.archiv_event_test();
+create event trigger pgrst_ddl_watch on ddl_command_end execute function public.archiv_event_test();
+create event trigger pgrst_drop_watch on sql_drop execute function public.archiv_event_test();
+alter event trigger issue_graphql_placeholder owner to supabase_admin;
+alter event trigger issue_pg_cron_access owner to supabase_admin;
+alter event trigger issue_pg_graphql_access owner to supabase_admin;
+alter event trigger issue_pg_net_access owner to supabase_admin;
+alter event trigger pgrst_ddl_watch owner to supabase_admin;
+alter event trigger pgrst_drop_watch owner to "Charwali Trigger Owner";
+do $$
+begin
+  begin
+    alter event trigger pgrst_drop_watch owner to charwali_archiv_leser;
+    raise exception 'expected PostgreSQL to reject an unprivileged event-trigger owner';
+  exception when insufficient_privilege then
+    if SQLERRM not like 'permission denied to change owner%' then raise; end if;
+  end;
+end
+$$;
 SQL
 if [[ "${CHARWALI_TEST_VAULT:-0}" == 1 ]]; then
   "$docker_bin" exec "$db" psql -X -U postgres -v ON_ERROR_STOP=1 -c 'create extension supabase_vault'
@@ -66,8 +94,8 @@ if [[ "${1:-}" == run && "$*" == *charwali-pgclient-* ]]; then
   shift
   exec "$CHARWALI_TEST_DOCKER" run --network "$CHARWALI_TEST_NETWORK" "$@"
 fi
-if [[ "${1:-}" == rm && "${3:-}" == charwali-restore-* ]]; then
-  restore=$3
+if [[ "${1:-}" == rm && "${4:-}" == charwali-restore-* ]]; then
+  restore=$4
   result=$("$CHARWALI_TEST_DOCKER" exec "$restore" psql -X -U postgres -h 127.0.0.1 \
     -d charwali_backup_test -Atqc "select to_regclass('public.archiv_probe') is not null" 2>/dev/null || true)
   if [[ "$result" == t ]]; then
@@ -75,7 +103,14 @@ if [[ "${1:-}" == rm && "${3:-}" == charwali-restore-* ]]; then
       -d charwali_backup_test -Atqc "select
         (select pg_get_userbyid(relowner)='Charwali Archiv Eigentum' from pg_class where oid='public.archiv_probe'::regclass)
         and has_table_privilege('charwali_archiv_leser','public.archiv_probe','select')
-        and (select notiz->'typ'='test' from public.archiv_probe)" >>"$CHARWALI_TEST_ARCHIV_NACHWEIS"
+        and (select notiz->'typ'='test' from public.archiv_probe)
+        and (select count(*)=6 and bool_and(r.rolsuper and not r.rolcanlogin and r.rolname =
+          case when e.evtname='pgrst_drop_watch' then 'Charwali Trigger Owner' else 'supabase_admin' end)
+          from pg_event_trigger e join pg_roles r on r.oid=e.evtowner
+          where e.evtname in ('issue_graphql_placeholder','issue_pg_cron_access','issue_pg_graphql_access',
+            'issue_pg_net_access','pgrst_ddl_watch','pgrst_drop_watch'))
+        and not exists (select from pg_roles where rolname in ('Charwali Archiv Eigentum','charwali_archiv_leser')
+          and (rolsuper or rolcanlogin))" >>"$CHARWALI_TEST_ARCHIV_NACHWEIS"
   fi
 fi
 exec "$CHARWALI_TEST_DOCKER" "$@"
@@ -100,7 +135,11 @@ abbruch() {
 }
 run -NurWiederherstellung
 run -MitTls
-[[ -s "$tmp/archiv.log" ]] && ! grep -vxq t "$tmp/archiv.log"
+[[ -s "$tmp/archiv.log" ]]
+if grep -vxq t "$tmp/archiv.log"; then
+  echo 'Eigentuemer, Event-Trigger oder archivierte Grants entsprechen nicht der Vorlage.'
+  exit 1
+fi
 if [[ "${CHARWALI_TEST_VAULT:-0}" == 1 ]]; then
   abbruch 'Fehlende Erweiterungen im lokalen Restore-Image: supabase_vault' -NurWiederherstellung -RestoreImage postgres:17-alpine
 fi

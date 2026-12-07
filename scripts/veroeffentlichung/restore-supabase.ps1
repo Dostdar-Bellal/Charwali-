@@ -42,10 +42,52 @@ function Initialize-RestoreServer([string]$Container, [string[]]$Erweiterungen) 
     }
 }
 
-function Add-RestoreRoles([string[]]$DbArgumente, [string[]]$Rollen) {
+function Add-RestoreEventTriggerOwners {
+    param([string]$Container, [string[]]$DbArgumente, [string[]]$Archivliste)
+    $eintraege = @($Archivliste | Where-Object {
+        $_ -cmatch '^\s*\d+;\s+\d+\s+\d+\s+EVENT TRIGGER\s+-\s+'
+    })
+    if ($eintraege.Count -eq 0) { return }
+
+    if ($Container -cnotmatch '^charwali-restore-[0-9a-f]{32}$') {
+        throw 'Event-Trigger-Eigentuemer erfordern einen temporaeren Restore-Container.'
+    }
+    $json = Invoke-RolloutDocker -Argumente @('container','inspect',$Container)
+    $isolation = ($json -join "`n") | ConvertFrom-Json
+    $portbindungen = $isolation.HostConfig.PortBindings
+    if ($isolation.HostConfig.NetworkMode -cne 'none' -or
+        $isolation.Config.Labels.'io.charwali.restore' -cne 'isolated' -or
+        ($portbindungen -and @($portbindungen.PSObject.Properties).Count -gt 0)) {
+        throw 'Der Restore-Container ist nicht als netzloser Testcontainer bestaetigt.'
+    }
+
+    # Inspect only event-trigger definitions here. The actual restore still uses the entire archive.
+    Invoke-RolloutDocker -Argumente @('exec','-i',$Container,'sh','-ec',
+        'cat > /tmp/charwali-event-triggers.list') -Eingabe ($eintraege -join "`n")
+    $ddl = Invoke-RolloutDocker -Argumente @('exec',$Container,'pg_restore','--schema-only','--use-list',
+        '/tmp/charwali-event-triggers.list','--file=-','/tmp/charwali.dump')
+    $identifier = '"(?:[^"]|"")*"|[A-Za-z_][A-Za-z_0-9$]*'
+    $ownerPattern = "(?m)^ALTER EVENT TRIGGER (?:$identifier) OWNER TO ($identifier);[ 	]*$"
+    $zuordnungen = [regex]::Matches(($ddl -join "`n"), $ownerPattern)
+    if ($zuordnungen.Count -ne $eintraege.Count) {
+        throw 'Nicht alle archivierten Event-Trigger-Eigentuemer konnten bestimmt werden.'
+    }
+    $rollen = @(foreach ($zuordnung in $zuordnungen) {
+        $name = $zuordnung.Groups[1].Value
+        if ($name.StartsWith('"')) { $name.Substring(1, $name.Length - 2).Replace('""', '"') }
+        else { $name.ToLowerInvariant() }
+    })
+    Add-RestoreRoles -DbArgumente $DbArgumente -Rollen @($rollen | Sort-Object -Unique -CaseSensitive) -EventTriggerOwners
+    Write-Host "Event-Trigger-Eigentuemer vorbereitet ($($eintraege.Count) archivierte Trigger)."
+}
+
+function Add-RestoreRoles {
+    param([string[]]$DbArgumente, [string[]]$Rollen, [switch]$EventTriggerOwners)
     if (-not $Rollen) { return }
     $werte = ($Rollen | ForEach-Object { "'" + $_.Replace("'", "''") + "'" }) -join ','
+    $privilegiert = if ($EventTriggerOwners) { 'true' } else { 'false' }
     $sql = @'
+set standard_conforming_strings = on;
 do $$
 declare rolle text;
 begin
@@ -54,11 +96,14 @@ begin
     if not exists (select from pg_roles where rolname=rolle) then
       execute format('create role %I nologin',rolle);
     end if;
+    if __EVENT_TRIGGER_OWNER__ and not exists (select from pg_roles where rolname=rolle and rolsuper) then
+      execute format('alter role %I superuser nologin',rolle);
+    end if;
   end loop;
 end
 $$;
 '@
-    Invoke-RolloutDocker -Argumente ($DbArgumente + @('-d','postgres','-f','-')) -Eingabe ($sql.Replace('__ROLLEN__',$werte))
+    Invoke-RolloutDocker -Argumente ($DbArgumente + @('-d','postgres','-f','-')) -Eingabe ($sql.Replace('__EVENT_TRIGGER_OWNER__',$privilegiert).Replace('__ROLLEN__',$werte))
 }
 
 function Test-RestoreSchema([string]$Container, [string[]]$DbArgumente, [string[]]$RestoreArgumente) {

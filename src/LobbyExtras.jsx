@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { supabase } from './supabaseClient.js'
 import KostenloseToken from './KostenloseToken.jsx'
+import { AnzeigenVerwaltung } from './LobbyAnzeigen.jsx'
 import { FeedbackAdministration, LobbyFeedback } from './LobbyFeedback.jsx'
 import './LobbyExtras.css'
 
@@ -328,6 +329,7 @@ export default function LobbyExtras({ videoWiedergabe, benutzerId, guthabenAktua
       {admin && offen === 'admin' && <>
         <Administration benutzerId={benutzerId} schliessen={() => setOffen(null)} />
         <FeedbackAdministration />
+        <AnzeigenVerwaltung />
       </>}
       <KostenloseToken videoWiedergabe={videoWiedergabe} kostenlosOeffnen={() => setOffen('rad')} kostenlosesRad={offen === 'rad' && rad}
         bonusOeffnen={() => setOffen('bonus')} bonusRad={offen === 'bonus' && rad} bonusVerbraucht={bonusVerbraucht} />

@@ -3,7 +3,7 @@ import { supabase } from './supabaseClient.js'
 
 const leereAnzeige = {
   partner: '', medienart: 'bild', medien_url: '', ziel_url: '',
-  beginn: '', ende: '', aktiv: false,
+  beginn: '', ende: '',
 }
 
 function lokaleZeit(wert) {
@@ -17,7 +17,7 @@ function httpsUrl(wert) {
   return url.href
 }
 
-export function AnzeigenVerwaltung({ nachSpeichern }) {
+export function AnzeigenVerwaltung() {
   const [anzeigen, setAnzeigen] = useState([])
   const [entwurf, setEntwurf] = useState(leereAnzeige)
   const [laedt, setLaedt] = useState(true)
@@ -26,7 +26,7 @@ export function AnzeigenVerwaltung({ nachSpeichern }) {
 
   useEffect(() => {
     let aktiv = true
-    supabase.from('charwali_anzeigen').select().order('beginn', { ascending: false }).then(({ data, error }) => {
+    supabase.rpc('charwali_anzeigen_admin').then(({ data, error }) => {
       if (!aktiv) return
       setLaedt(false)
       if (error) setMeldung({ fehler: true, text: 'Anzeigen konnten nicht geladen werden.' })
@@ -41,7 +41,6 @@ export function AnzeigenVerwaltung({ nachSpeichern }) {
     let werte
     try {
       werte = {
-        ...felder,
         partner: felder.partner.trim(),
         medien_url: httpsUrl(felder.medien_url.trim()),
         ziel_url: felder.ziel_url.trim() ? httpsUrl(felder.ziel_url.trim()) : null,
@@ -56,9 +55,15 @@ export function AnzeigenVerwaltung({ nachSpeichern }) {
 
     setSpeichert(true)
     setMeldung(null)
-    const tabelle = supabase.from('charwali_anzeigen')
-    const anfrage = id ? tabelle.update(werte).eq('id', id) : tabelle.insert(werte)
-    const { data, error } = await anfrage.select().single()
+    const { data, error } = await supabase.rpc('charwali_anzeigen_entwurf_speichern', {
+      p_id: id ?? null,
+      p_partner: werte.partner,
+      p_medienart: felder.medienart,
+      p_medien_url: werte.medien_url,
+      p_ziel_url: werte.ziel_url,
+      p_beginn: werte.beginn,
+      p_ende: werte.ende,
+    }).single()
     setSpeichert(false)
     if (error) {
       setMeldung({ fehler: true, text: 'Die Anzeige konnte nicht gespeichert werden.' })
@@ -67,13 +72,13 @@ export function AnzeigenVerwaltung({ nachSpeichern }) {
     setAnzeigen((alt) => [data, ...alt.filter((anzeige) => anzeige.id !== data.id)]
       .sort((a, b) => Date.parse(b.beginn) - Date.parse(a.beginn)))
     setEntwurf(leereAnzeige)
-    setMeldung({ fehler: false, text: 'Anzeige gespeichert.' })
-    nachSpeichern()
+    setMeldung({ fehler: false, text: 'Anzeigenentwurf gespeichert.' })
   }
 
   return (
     <details className="anzeigen-verwaltung">
-      <summary>Bezahlte Werbepartner verwalten</summary>
+      <summary>Anzeigenentwürfe verwalten</summary>
+      <p>Kommerzielle Anzeigen sind deaktiviert.</p>
       {laedt && <p role="status">Anzeigen werden geladen …</p>}
       <form onSubmit={speichern}>
         <fieldset disabled={laedt || speichert}>
@@ -85,8 +90,8 @@ export function AnzeigenVerwaltung({ nachSpeichern }) {
               setMeldung(null)
             }}>
               <option value="">Neue Anzeige</option>
-              {anzeigen.map(({ id, partner, aktiv, beginn }) =>
-                <option key={id} value={id}>{partner} · {lokaleZeit(beginn)} · {aktiv ? 'aktiviert' : 'deaktiviert'}</option>)}
+              {anzeigen.map(({ id, partner, beginn }) =>
+                <option key={id} value={id}>{partner} · {lokaleZeit(beginn)}</option>)}
             </select>
           </label>
           <label>Name des Werbepartners
@@ -117,79 +122,10 @@ export function AnzeigenVerwaltung({ nachSpeichern }) {
             <input required type="datetime-local" value={entwurf.ende}
               onChange={(event) => setEntwurf({ ...entwurf, ende: event.target.value })} />
           </label>
-          <label className="anzeigen-aktiv">
-            <input type="checkbox" checked={entwurf.aktiv}
-              onChange={(event) => setEntwurf({ ...entwurf, aktiv: event.target.checked })} />
-            Anzeige aktivieren
-          </label>
-          <button type="submit">{speichert ? 'Speichert …' : 'Anzeige speichern'}</button>
+          <button type="submit">{speichert ? 'Speichert …' : 'Entwurf speichern'}</button>
         </fieldset>
       </form>
       {meldung && <p role={meldung.fehler ? 'alert' : 'status'}>{meldung.text}</p>}
     </details>
-  )
-}
-
-export default function LobbyAnzeigen({ version, videoWiedergabe }) {
-  const [anzeigen, setAnzeigen] = useState([])
-  const [spielendesVideo, setSpielendesVideo] = useState(null)
-
-  useEffect(() => {
-    let aktiv = true
-    let ablauf
-    let anfrage = 0
-
-    async function laden() {
-      const nr = ++anfrage
-      const { data, error } = await supabase.from('charwali_lobby_anzeigen').select().order('beginn')
-      if (!aktiv || nr !== anfrage) return
-      clearTimeout(ablauf)
-      const gueltige = error ? [] : data
-      setAnzeigen(gueltige)
-      // Die Liste kommt vom Server. Den nächsten Wechsel zeitnah neu abfragen.
-      const ende = Math.min(...gueltige.map((anzeige) => Date.parse(anzeige.ende)))
-      const rest = ende - Date.now()
-      if (rest > 0 && rest < 30000) ablauf = setTimeout(laden, rest + 100)
-    }
-
-    laden()
-    const timer = setInterval(laden, 30000)
-    window.addEventListener('focus', laden)
-    return () => {
-      aktiv = false
-      clearInterval(timer)
-      clearTimeout(ablauf)
-      window.removeEventListener('focus', laden)
-    }
-  }, [version])
-
-  const videoAktiv = anzeigen.some(({ id }) => id === spielendesVideo)
-  useEffect(() => {
-    if (!videoAktiv) return
-    videoWiedergabe(true)
-    return () => videoWiedergabe(false)
-  }, [videoAktiv, videoWiedergabe])
-
-  if (!anzeigen.length) return null
-  return (
-    <section className="lobby-extra lobby-anzeigen" aria-label="Bezahlte Anzeigen">
-      {anzeigen.map(({ id, partner, medienart, medien_url, ziel_url }) => (
-        <article key={id}>
-          <p>Anzeige</p>
-          <h3>{partner}</h3>
-          {medienart === 'video'
-            ? <video src={medien_url} controls playsInline preload="none" aria-label={'Anzeige von ' + partner}
-              onPlay={(event) => {
-                for (const video of event.currentTarget.closest('.lobby-anzeigen').querySelectorAll('video')) {
-                  if (video !== event.currentTarget) video.pause()
-                }
-                setSpielendesVideo(id)
-              }}
-              onPause={() => setSpielendesVideo((aktuell) => aktuell === id ? null : aktuell)} />
-            : <img src={medien_url} loading="lazy" referrerPolicy="no-referrer" alt={'Anzeige von ' + partner} />}
-          {ziel_url && <a href={ziel_url} target="_blank" rel="noopener noreferrer">Mehr über {partner}</a>}
-        </article>
-      ))}
-    </section>
   )
 }

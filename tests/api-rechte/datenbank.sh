@@ -15,6 +15,9 @@ sql <<'SQL'
 create role anon;
 create role authenticated;
 create role service_role;
+create role supabase_admin;
+alter default privileges for role supabase_admin in schema public grant all on tables to anon, authenticated;
+alter default privileges for role supabase_admin in schema public grant execute on functions to anon, authenticated;
 create schema auth;
 create table auth.users (id uuid primary key);
 create function auth.uid() returns uuid language sql stable as $$
@@ -33,3 +36,11 @@ sql < "$korrektur"
 sql < tests/api-rechte/nachher.sql
 sql < supabase/pruefung/charwali_api_rechte.sql > /dev/null
 echo 'PASS Alt-ACLs, RLS, RPCs, Profilpflege, Spielverteilung, Standardrechte und Bestand (6 Konten / 470 Token)'
+
+sql <<'SQL'
+insert into public.charwali_anzeigen (partner, medienart, medien_url, beginn, ende, aktiv)
+values ('Altanzeige', 'bild', 'https://example.test/a.png', now()-interval '1 day', now()+interval '1 day', true);
+SQL
+sql < supabase/migrations/202612070002_charwali_anzeigen_entwuerfe.sql
+sql < tests/api-rechte/anzeigen.sql
+echo 'PASS Anzeigenentwürfe, Administratorabgrenzung, Veröffentlichungssperre und unveränderter Bestand'

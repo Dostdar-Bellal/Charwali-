@@ -1,4 +1,4 @@
--- Isolierte Testdatenbank mit allen Migrationen.
+-- Historischer Test auf dem Migrationsstand der Tischreserve (202612060003).
 begin;
 
 insert into auth.users(id) values ('c1000000-0000-4000-8000-000000000001'),

@@ -45,6 +45,6 @@ select r.rolname,r.rolsuper,r.rolbypassrls,r.rolcanlogin,
   has_schema_privilege(r.oid,'public','create') as public_create,
   array(select p.rolname from pg_roles p where p.oid<>r.oid and pg_has_role(r.oid,p.oid,'MEMBER')
     order by p.rolname) as mitgliedschaften
-from pg_roles r where r.rolname in ('anon','authenticated','service_role','authenticator');
+from pg_roles r where r.rolname in ('anon','authenticated','service_role','authenticator','supabase_admin');
 
 rollback;

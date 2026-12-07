@@ -37,6 +37,7 @@ async function sitzung(kontext, { admin = false, amTisch = false, lobbyTische, m
       spieler_name: namen[spieler], land_code: 'AF', art, nachricht, erstellt_am: zeit() })
   }
   let feedbackStatus = 'offen'
+  const entwuerfe = []
   const fremdeAPI = []
   const user = { id: ids[0], email: 'lokal@example.com', aud: 'authenticated', user_metadata: {} }
   await kontext.addInitScript(({ user, amTisch, tischId }) => {
@@ -87,6 +88,18 @@ async function sitzung(kontext, { admin = false, amTisch = false, lobbyTische, m
         feedbackStatus = anfrage.postDataJSON().p_status
         return antwort(null)
       case '/rest/v1/rpc/charwali_ist_administrator': return antwort(admin)
+      case '/rest/v1/rpc/charwali_anzeigen_admin':
+        assert.ok(admin)
+        return antwort(entwuerfe)
+      case '/rest/v1/rpc/charwali_anzeigen_entwurf_speichern': {
+        assert.ok(admin)
+        const { p_id, p_partner, p_medienart, p_medien_url, p_ziel_url, p_beginn, p_ende, ...rest } = anfrage.postDataJSON()
+        assert.deepEqual(rest, {})
+        const entwurf = { id: p_id ?? '1', partner: p_partner, medienart: p_medienart,
+          medien_url: p_medien_url, ziel_url: p_ziel_url, beginn: p_beginn, ende: p_ende, aktiv: false }
+        entwuerfe[0] = entwurf
+        return antwort(entwurf)
+      }
       case '/rest/v1/rpc/charwali_administration':
         return antwort({
           tische: Array.from({ length: 6 }, (_, i) => ({ nummer: i + 1, einnahmen: { gesamt: i }, spiele: 0 })),
@@ -134,6 +147,8 @@ try {
     const gruppen = lobby.getByRole('region', { name: /^(5|10|20|50|100) Token$/ })
     const tischB = button(lobby, 'Tisch 1-B')
     await tischB.waitFor()
+    assert.equal(await button(lobby, 'Administration').count(), 0)
+    assert.equal(await lobby.getByText('Anzeigenentwürfe verwalten', { exact: true }).count(), 0)
     assert.deepEqual(await gruppen.getByRole('heading', { level: 4 }).allTextContents(),
       ['5 Token', '10 Token', '20 Token', '50 Token', '100 Token'])
     const fuenf = lobby.getByRole('region', { name: '5 Token', exact: true })
@@ -286,7 +301,18 @@ try {
   await einnahmen.getByRole('rowheader', { name: 'Tisch 6', exact: true }).waitFor()
   assert.equal(await einnahmen.getByRole('rowheader').count(), 7)
   console.log('PASS Gebührenübersicht zeigt Tisch 6')
-  assert.equal(await page.getByText('Bezahlte Werbepartner verwalten').count(), 0)
+  await page.getByText('Anzeigenentwürfe verwalten', { exact: true }).click()
+  await page.getByLabel('Name des Werbepartners').fill('Testentwurf')
+  await page.getByLabel('HTTPS-Adresse der Medien-Datei').fill('https://example.test/entwurf.png')
+  await page.getByLabel('Beginn der Werbelaufzeit').fill('2026-12-07T10:00')
+  await page.getByLabel('Ende der Werbelaufzeit').fill('2026-12-07T11:00')
+  await button(page, 'Entwurf speichern').click()
+  await page.getByText('Anzeigenentwurf gespeichert.').waitFor()
+  await page.getByLabel('Kampagne').selectOption('1')
+  await page.getByLabel('Name des Werbepartners').fill('Bearbeiteter Entwurf')
+  await button(page, 'Entwurf speichern').click()
+  await page.getByRole('option', { name: /Bearbeiteter Entwurf/ }).waitFor({ state: 'attached' })
+  assert.equal(await page.locator('.anzeigen-verwaltung input[type=checkbox]').count(), 0)
   assert.equal(await page.getByRole('region', { name: 'Bezahlte Anzeigen' }).count(), 0)
   assert.equal(await page.getByRole('link', { name: 'Token kaufen', exact: true }).count(), 0)
   assert.ok(await button(page, 'Werbevideo ansehen · 10 Token').isDisabled())

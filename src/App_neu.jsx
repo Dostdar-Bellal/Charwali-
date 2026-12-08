@@ -153,9 +153,39 @@ function Profilbild({ foto, eigenes = false }) {
       placeItems: 'center', fontSize: eigenes ? '40px' : '28px' }}>👤</div>
 }
 
-function spielerprofilLaden(client, benutzerId) {
-  return client.from('charwali_profile')
-    .select('spieler_name, land_code, profilfoto').eq('id', benutzerId).maybeSingle()
+function profilSpaltenLaden(client, benutzerId, spalten) {
+  return client.from('charwali_profile').select(spalten).eq('id', benutzerId).maybeSingle()
+}
+
+async function spielerprofilLaden(benutzerId) {
+  const profil = await profilSpaltenLaden(supabase, benutzerId, 'spieler_name, land_code, profilfoto')
+  // Ältere Schemas können optionale Profilspalten noch nicht bereitstellen.
+  if (['42703', 'PGRST204'].includes(profil.error?.code)) {
+    return profilSpaltenLaden(supabase, benutzerId, 'spieler_name')
+  }
+  return profil
+}
+
+function lesefehler(datensatz, fehler, status) {
+  const basis = fehler
+    ? `${datensatz} konnte nicht geladen werden. Bitte wende dich an die Administration.`
+    : `Für dieses Konto ist kein ${datensatz} lesbar. Bitte lass die Benutzer-ID und die Leserechte prüfen.`
+  if (!import.meta.env.DEV) return basis
+
+  // Nur bekannte Meldungen und Codes ausgeben. API-Fehler können vertrauliche Werte enthalten.
+  const meldung = String(fehler?.message ?? '')
+  const code = /^(?:[0-9][0-9A-Z]{4}|PGRST[0-9]{3})$/.test(fehler?.code ?? '') ? fehler.code : '—'
+  let grund = 'Der Dienst hat keine freigegebene Fehlermeldung geliefert.'
+  if (!fehler) grund = 'Die Abfrage lieferte keinen verwendbaren Datensatz.'
+  else if (/Data API (?:is )?disabled/i.test(meldung)) grund = 'Die Supabase Data API ist deaktiviert.'
+  else if (code === '42501') grund = 'Die Datenbank verweigert den Lesezugriff.'
+  else if (code === '42703' || code === 'PGRST204') grund = 'Eine angeforderte Spalte fehlt im API-Schema.'
+  else if (code === '42P01' || code === 'PGRST205') grund = 'Die angeforderte Tabelle fehlt im API-Schema.'
+  else if (code === 'PGRST106') grund = 'Das angeforderte Schema ist über die Data API nicht verfügbar.'
+  else if (status === 401) grund = 'Die Data API hat die Anmeldung oder den Projektschlüssel abgelehnt.'
+  else if (status === 403) grund = 'Die Data API hat den Zugriff verweigert.'
+  else if (status === 0) grund = 'Die Data API hat keine HTTP-Antwort geliefert.'
+  return `${basis} Lokale Diagnose · HTTP ${status || '—'} · Code ${code} · Meldung: ${grund}`
 }
 
 export default function App() {
@@ -863,10 +893,10 @@ const [guthabenVersion, setGuthabenVersion] = useState(0)
       laedt = true
       const abruf = profilAbruf.current
       try {
-        const { data, error } = await spielerprofilLaden(supabase, benutzerId)
+        const { data, error, status } = await spielerprofilLaden(benutzerId)
         if (!aktiv || abruf !== profilAbruf.current) return
         if (error || !data?.spieler_name) {
-          setAuthMeldung('Das gespeicherte Spielerprofil konnte nicht geladen werden.')
+          setAuthMeldung(lesefehler('Spielerprofil', error, status))
           return
         }
         setProfil({ ...data, id: benutzerId })
@@ -883,13 +913,12 @@ const [guthabenVersion, setGuthabenVersion] = useState(0)
     if (!benutzerId) return
     let aktiv = true
     const laden = async () => {
-      const { data, error } = await supabase.from('spielstaende')
+      const { data, error, status } = await supabase.from('spielstaende')
         .select('spielstand').eq('id', benutzerId).maybeSingle()
       if (!aktiv) return
       if (error || data?.spielstand?.token == null) {
         setGuthaben(null)
-        setAuthMeldung(error ? 'Das gespeicherte Token-Guthaben konnte nicht geladen werden.'
-          : 'Für dieses Konto wurde kein gespeichertes Token-Guthaben gefunden.')
+        setAuthMeldung(lesefehler('Token-Guthaben', error, status))
         return
       }
       setGuthaben({ benutzerId, token: data.spielstand.token })
@@ -991,9 +1020,10 @@ const anmelden = async (event) => {
       return
     }
 
-    const { data: profil, error: profilfehler } = await spielerprofilLaden(pruefClient, data.user.id)
+    const { data: profil, error: profilfehler, status } =
+      await profilSpaltenLaden(pruefClient, data.user.id, 'spieler_name')
     if (profilfehler || !profil?.spieler_name) {
-      setAuthMeldung('Das gespeicherte Spielerprofil konnte nicht geladen werden. Bitte wende dich an die Administration.')
+      setAuthMeldung(lesefehler('Spielerprofil', profilfehler, status))
       return
     }
     if (nameVorbereiten(profil.spieler_name) !== name) {

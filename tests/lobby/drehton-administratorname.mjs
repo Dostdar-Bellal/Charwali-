@@ -20,7 +20,7 @@ const preise = [5, 10, 20, 50, 100, 200].map((token, index) => ({
   token, wahrscheinlichkeit: [30, 30, 20, 15, 4, 1][index],
 }))
 
-try {
+testlauf: try {
   const kontext = await browser.newContext({ viewport: { width: 390, height: 844 } })
   let konto
   let adminZugriffEntzogen = false
@@ -30,6 +30,7 @@ try {
     { alg: 'HS256', typ: 'JWT' }, { exp: Math.floor(Date.now() / 1000) + 3600 },
   ].map((teil) => Buffer.from(JSON.stringify(teil)).toString('base64url')).join('.') + '.bG9rYWw'
   let markierung = null
+  let profilTestzustand = null
   const profilSchreibzugriffe = []
   const videoFortschritt = new Map()
   const videoAbschnitte = []
@@ -70,6 +71,13 @@ try {
         return antwort([])
       case '/rest/v1/charwali_profile':
         if (anfrage.method() !== 'GET') profilSchreibzugriffe.push(anfrage.method())
+        if (profilTestzustand === 'verboten') {
+          return antwort({ code: '42501', message: 'permission denied: PRIVATE_TEST_VALUE' }, 403)
+        }
+        if (profilTestzustand === 'fehlt') return antwort([])
+        if (profilTestzustand === 'altschema' && url.searchParams.get('select')?.includes('profilfoto')) {
+          return antwort({ code: '42703', message: 'column profilfoto does not exist' }, 400)
+        }
         return antwort([{ spieler_name: konto.name }])
       case '/rest/v1/spielstaende':
         if (anfrage.method() !== 'GET') profilSchreibzugriffe.push(anfrage.method())
@@ -149,15 +157,39 @@ try {
   const button = (name) => seite.getByRole('button', { name, exact: true })
   const warten = (text) => seite.getByText(text, { exact: true }).waitFor()
   const audio = () => seite.evaluate(() => window.audioTest)
-  async function anmelden(name) {
+  async function anmeldedatenSenden(name) {
     await seite.getByPlaceholder('Spielername').fill(konten.get(name).name)
     await seite.getByPlaceholder('E-Mail').fill(name + '@example.com')
     await seite.getByPlaceholder('Passwort', { exact: true }).fill('test-passwort')
     await button('Anmelden').click()
+  }
+  async function anmelden(name) {
+    await anmeldedatenSenden(name)
     await warten('Angemeldet als: ' + konten.get(name).name)
   }
 
   await seite.goto(app.href)
+  if (process.argv.includes('--bestandsanmeldung')) {
+    profilTestzustand = 'verboten'
+    await anmeldedatenSenden('admin')
+    await seite.getByRole('status').filter({ hasText: /HTTP 403 · Code 42501 · Meldung: Die Datenbank verweigert/ }).waitFor()
+    assert.equal(await seite.getByText('PRIVATE_TEST_VALUE', { exact: false }).count(), 0)
+    assert.equal(await seite.evaluate(() => sessionStorage.length), 0)
+
+    profilTestzustand = 'fehlt'
+    await anmeldedatenSenden('admin')
+    await seite.getByRole('status').filter({ hasText: /HTTP 200 · Code — · Meldung: Die Abfrage lieferte keinen/ }).waitFor()
+    assert.equal(await seite.evaluate(() => sessionStorage.length), 0)
+
+    profilTestzustand = 'altschema'
+    await anmelden('admin')
+    await warten('Dein Guthaben: 200 Token')
+    await seite.getByRole('img', { name: 'Standard-Profilbild' }).first().waitFor()
+    assert.deepEqual(profilSchreibzugriffe, [])
+    assert.deepEqual(fehler, [])
+    console.log('PASS Bestandsprofil ohne optionale Spalten, Guthaben, fehlendes Profil und maskierter API-Fehler')
+    break testlauf
+  }
   await anmelden('admin')
   await button('Administration').click()
   const name = seite.getByLabel('Administrator-Anzeigename')

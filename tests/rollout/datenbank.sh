@@ -36,6 +36,9 @@ abbruch() {
   sed '1,/^\\ir /d' tests/rollout/altbestand.sql
 } | sql
 rollout Pruefen
+ausgang=$(rollout RolloutVorpruefung | sed -n 's/^CHARWALI_AUSGANG //p')
+read -r guthaben_hash konten_hash profile_hash <<<"$ausgang"
+[[ ${#guthaben_hash} == 64 && ${#konten_hash} == 64 && ${#profile_hash} == 64 ]]
 abbruch 'pg_cron muss' Migrieren
 rollout CronEinrichten
 rollout CronEinrichten
@@ -53,7 +56,9 @@ abbruch 'Guthabenzeile weicht ab' Migrieren
 [[ "$(sql -c "select count(*)=6 from public.spielstaende")" == t ]]
 sql -c "delete from public.charwali_profile where spieler_name='Test Ohne Guthaben';
   delete from auth.users where id='a1000000-0000-4000-8000-000000000007'"
-rollout Migrieren
+abbruch 'Online-Guthabensatz weicht' Migrieren -ErwartetesGuthaben "$(printf '%064d' 0)"
+abbruch 'Konten oder Profile weichen' Migrieren -ErwarteteKonten "$(printf '%064d' 0)" -ErwarteteProfile "$profile_hash"
+rollout Migrieren -ErwartetesGuthaben "$guthaben_hash" -ErwarteteKonten "$konten_hash" -ErwarteteProfile "$profile_hash"
 [[ "$(sql -c "select count(*)=31 from supabase_migrations.schema_migrations")" == t ]]
 [[ "$(sql -c "select count(*)=3 and bool_and(not active) from cron.job")" == t ]]
 abbruch 'Tischfreigabe fehlt' WorkerStart
@@ -62,6 +67,13 @@ abbruch 'Tischfreigabe fehlt' WorkerStart
 sql -c "update public.spielstaende set spielstand=spielstand||'{\"abweichung\":true}' where id='a1000000-0000-4000-8000-000000000001'"
 abbruch 'Guthabenbestand seit der Migration abweichend' TischPruefen
 sql -c "update public.spielstaende set spielstand=spielstand-'abweichung' where id='a1000000-0000-4000-8000-000000000001'"
+
+sql -c "insert into auth.users values ('a1000000-0000-4000-8000-000000000007')"
+abbruch 'Kontenbestand seit der Migration abweichend' TischPruefen
+sql -c "delete from auth.users where id='a1000000-0000-4000-8000-000000000007'"
+sql -c "update public.charwali_profile set land_code='DE' where id='a1000000-0000-4000-8000-000000000005'"
+abbruch 'Profilbestand seit der Migration abweichend' TischPruefen
+sql -c "update public.charwali_profile set land_code=null where id='a1000000-0000-4000-8000-000000000005'"
 
 pruefung=$(rollout TischPruefen 2>&1) || { echo "$pruefung"; exit 1; }
 fingerabdruck=$(sed -n 's/.*Prüfsumme für die Freigabe: \([0-9a-f]\{64\}\).*/\1/p' <<<"$pruefung")

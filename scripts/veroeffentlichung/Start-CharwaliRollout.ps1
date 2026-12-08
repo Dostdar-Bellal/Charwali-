@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('Pruefen','CronEinrichten','Migrieren','TischPruefen','TischFreigeben','WorkerStart','WorkerStop','Abnahme')]
+    [ValidateSet('RolloutVorpruefung','Pruefen','CronEinrichten','Migrieren','TischPruefen','TischFreigeben','WorkerStart','WorkerStop','Abnahme')]
     [string]$Phase = 'Pruefen',
     [Parameter(Mandatory)][string]$DbHost,
     [ValidateRange(1,65535)][int]$DbPort = 5432,
@@ -17,12 +17,14 @@ param(
     [ValidatePattern('^[a-zA-Z0-9][a-zA-Z0-9_.-]*$')][string]$LokalerDbContainer,
     [string]$TlsCa,
     [Security.SecureString]$DbPasswort,
-    [ValidatePattern('^[0-9a-f]{64}$')][string]$ErwartetesGuthaben
+    [ValidatePattern('^[0-9a-f]{64}$')][string]$ErwartetesGuthaben,
+    [ValidatePattern('^[0-9a-f]{64}$')][string]$ErwarteteKonten,
+    [ValidatePattern('^[0-9a-f]{64}$')][string]$ErwarteteProfile
 )
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
-$readOnly = $Phase -in @('Pruefen','TischPruefen','Abnahme')
+$readOnly = $Phase -in @('RolloutVorpruefung','Pruefen','TischPruefen','Abnahme')
 foreach ($name in @('PGSERVICE','PGHOSTADDR','PGOPTIONS')) {
     if ([Environment]::GetEnvironmentVariable($name)) { throw "$name darf fuer diesen Lauf nicht gesetzt sein." }
 }
@@ -51,7 +53,14 @@ if (($LokalerDbContainer -and -not ($Docker -and $Isoliert)) -or
     ($Docker -and $Isoliert -and -not $LokalerDbContainer)) {
     throw 'Fuer lokale Docker-Verbindungen ist ein expliziter Datenbankcontainer erforderlich.'
 }
-if ($ErwartetesGuthaben -and $Phase -ne 'Pruefen') { throw 'Guthabenabgleich nur in Phase Pruefen.' }
+if ($ErwartetesGuthaben -and $Phase -notin @('Pruefen','Migrieren')) { throw 'Guthabenabgleich nur in Phase Pruefen oder Migrieren.' }
+if (($ErwarteteKonten -or $ErwarteteProfile) -and
+    ($Phase -ne 'Migrieren' -or -not ($ErwarteteKonten -and $ErwarteteProfile))) {
+    throw 'Konten- und Profilpruefsumme gemeinsam und nur fuer Migrieren angeben.'
+}
+if ($Phase -eq 'Migrieren' -and -not $Isoliert -and -not $ErwartetesGuthaben) {
+    throw 'Die Guthabenpruefsumme aus der verifizierten Sicherung ist fuer die Online-Migration erforderlich.'
+}
 if (($TlsCa -or $DbPasswort) -and -not $Docker) { throw 'TlsCa und DbPasswort sind nur im Docker-Modus verfuegbar.' }
 $backupPath = $null
 if (-not $readOnly -and -not $Isoliert -and $Phase -ne 'WorkerStop') {
@@ -149,6 +158,9 @@ try {
         }
     }
     switch ($Phase) {
+        'RolloutVorpruefung' {
+            Invoke-Db (Read-Sql 'vorpruefung')
+        }
         'Pruefen' {
             $pruefung = Read-Sql 'bestand-pruefen'
             if ($ErwartetesGuthaben) {
@@ -184,6 +196,19 @@ commit;
             $sql = New-Object 'System.Collections.Generic.List[string]'
             $sql.Add("begin;`n$sessionSql")
             $sql.Add((Read-Sql 'altbestand'))
+            if ($ErwarteteKonten) {
+                $sql.Add(@'
+do $$
+begin
+  if not exists (select from pg_temp.charwali_identitaeten_vorher
+    where konten='KONTEN_SHA256' and profile='PROFILE_SHA256')
+  then raise exception 'Konten oder Profile weichen von der lesenden Vorpruefung ab.'; end if;
+end $$;
+'@.Replace('KONTEN_SHA256',$ErwarteteKonten).Replace('PROFILE_SHA256',$ErwarteteProfile))
+            }
+            if ($ErwartetesGuthaben) {
+                $sql.Add((Read-Sql 'backup-guthaben').Replace('GUTHABEN_SHA256', $ErwartetesGuthaben))
+            }
             $sql.Add(@'
 create schema if not exists supabase_migrations;
 create table if not exists supabase_migrations.schema_migrations (version text primary key);
@@ -229,7 +254,7 @@ alter table supabase_migrations.schema_migrations
             $marker = 'set local datestyle = ''ISO, YMD'';'
             if (-not $maintenance.Contains($marker)) { throw 'Unerwarteter Aufbau des Wartungsskripts.' }
             $walletLock = if ($Phase -eq 'TischFreigeben') {
-                'lock table public.spielstaende in share row exclusive mode nowait;'
+                'lock table public.spielstaende, public.charwali_profile in share row exclusive mode nowait;'
             } else { '' }
             $guard = (Read-Sql 'checks') + "`n" + (Read-Sql 'guthaben-check') + @'
 
@@ -245,7 +270,7 @@ end $$;
             Invoke-Db $maintenance
         }
         'WorkerStart' {
-            Invoke-Db (("begin;`n$sessionSql`nlock table public.spielstaende in share row exclusive mode nowait;`n") +
+            Invoke-Db (("begin;`n$sessionSql`nlock table public.spielstaende, public.charwali_profile in share row exclusive mode nowait;`n") +
                 (Read-Sql 'checks') + (Read-Sql 'guthaben-check') + (Read-Sql 'worker-start'))
         }
         'WorkerStop' {
@@ -259,11 +284,12 @@ commit;
 '@)
         }
         'Abnahme' {
-            Invoke-Db ("begin read only;`n$sessionSql`n" + (Read-Sql 'checks') + "commit;")
+            Invoke-Db ("begin read only;`n$sessionSql`n" + (Read-Sql 'checks') + (Read-Sql 'guthaben-check') + "commit;")
             $abnahme = Read-Sql 'abnahme'
             $ende = [DateTime]::UtcNow.AddSeconds($WarteSekunden)
             do {
                 if ((Invoke-Db $abnahme -Quiet) -eq 'ok') {
+                    Invoke-Db ("begin read only;`n$sessionSql`n" + (Read-Sql 'guthaben-check') + "commit;") -Quiet | Out-Null
                     Write-Host 'Drei aktive Worker mit protokolliertem Erfolg seit dem Start.'
                     return
                 }

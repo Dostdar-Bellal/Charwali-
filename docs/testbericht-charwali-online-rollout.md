@@ -16,3 +16,11 @@ Stand 7. Dezember 2026. Anwendungsausgang ist Commit `6773873a755abadcb546f8ccfb
 Der Hauptlauf ist mit `bash tests/rollout/datenbank.sh` wiederholbar. Der Runner erwartet einen frischen isolierten Docker-Container namens `charwali-rollout-cron-test` mit der vorinstallierten Erweiterungsdatei von pg_cron, vorgeladenem `pg_cron`, `cron.use_background_workers=on`, `wal_level=logical` und ohne veröffentlichte Ports. PostgreSQL muss intern auf 127.0.0.1 erreichbar sein. Der Runner richtet die künstlichen Daten selbst ein. `CHARWALI_PWSH` kann auf eine abweichende PowerShell-Installation zeigen.
 
 Die bereitgestellte Windows-Sicherung, Windows selbst, die gehostete Data API, der echte Supabase-Realtime-Kanal und der Vercel-Zugriffsschutz konnten hier nicht geprüft werden. Der [Online-Ablauf](charwali-online-rollout.md) enthält dafür die Abnahmeschritte. Die echte Online-Datenbank wurde nicht kontaktiert. Es erfolgte kein Deployment und kein Merge.
+
+## Zusammenhängende Online-Wartung
+
+Der neue Windows-Einstieg wurde mit simulierten Phasen getestet. Der Erfolgspfad führt alle Schritte in Reihenfolge aus, gibt die Prüfsummen an die zuständigen Phasen weiter und fragt das Passwort einmal verdeckt ab. Ein Fehler bei den Migrationen oder bei der Tischprüfung stoppt den Ablauf vor allen Folgephasen. Ohne Wartungsbestätigung startet keine Datenbankphase.
+
+Der separate Integrationstest mit isoliertem PostgreSQL 17 und echtem pg_cron bestand. Er prüfte den lesenden Ausgangsbestand, den Abbruch bei falscher Guthaben- oder Kontenprüfsumme, alle 31 Migrationen, die Prüfsummenfreigabe der Alttische und die drei Hintergrunddienste. Änderungen an einem synthetischen Auth-Konto oder Profil zwischen zwei Phasen wurden erkannt. Nach der Worker-Abnahme waren sechs vollständige Guthabenzeilen mit insgesamt 470 Token, sechs Konten und sechs Profile im Testbestand unverändert. Die zwei neuen Profilspalten kamen leer hinzu.
+
+Es gab keine Zugriffe auf die Online-Datenbank und keinen erneuten Restore der Betreiber-Sicherung. Der Status von Data API und Registrierung wird vom Betreiber im Dashboard bestätigt. Die geschützte Vercel-Preview wurde nicht eingerichtet oder veröffentlicht.

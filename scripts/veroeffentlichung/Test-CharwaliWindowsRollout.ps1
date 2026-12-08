@@ -9,7 +9,8 @@ param(
     [string]$DockerImage = 'postgres:17',
     [string]$RestoreImage,
     [string]$SupabaseContainer = 'supabase_db_Charwali-Online-Test',
-    [switch]$NurWiederherstellung
+    [switch]$NurWiederherstellung,
+    [switch]$GuthabenPruefsummeAusgeben
 )
 
 $ErrorActionPreference = 'Stop'
@@ -97,4 +98,8 @@ if (-not $NurWiederherstellung) {
     if ($TlsCa) { $parameter.TlsCa = $TlsCa }
     if ($DbPasswort) { $parameter.DbPasswort = $DbPasswort }
     & (Join-Path $PSScriptRoot 'Start-CharwaliRollout.ps1') @parameter
+}
+
+if ($GuthabenPruefsummeAusgeben) {
+    Write-Host "Guthabenpruefsumme der wiederhergestellten Sicherung: $fingerabdruck"
 }

@@ -122,6 +122,7 @@ begin
   pruefsumme := encode(sha256(convert_to(bestand::text, 'UTF8')), 'hex');
   if freigabe = '' then
     raise notice 'Prüfsumme für die Freigabe: %', pruefsumme;
+    perform set_config('charwali_wartung.bestaetigungswert',pruefsumme,true);
     return;
   end if;
   if freigabe <> pruefsumme then
@@ -171,4 +172,9 @@ begin
 end
 $$;
 
+-- Machine-readable value for the Windows orchestrator. Only the read-only run sets it.
+select current_setting('charwali_wartung.bestaetigungswert',true) as charwali_wert \gset
+\if :{?charwali_wert}
+  \echo CHARWALI_TISCHFREIGABE :charwali_wert
+\endif
 commit;

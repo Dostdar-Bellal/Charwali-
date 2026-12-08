@@ -1,4 +1,4 @@
-lock table public.spielstaende, public.charwali_tische, public.charwali_sitzplaetze, public.charwali_spiele
+lock table public.spielstaende, public.charwali_profile, public.charwali_tische, public.charwali_sitzplaetze, public.charwali_spiele
   in share row exclusive mode nowait;
 
 do $$
@@ -31,3 +31,11 @@ end $$;
 
 create temp table charwali_guthaben_vorher on commit drop as
   select to_jsonb(s) as datensatz from public.spielstaende s;
+
+-- Only hashes leave the query. No account data or credentials in rollout logs.
+create temp table charwali_identitaeten_vorher on commit drop as
+  select
+    (select encode(sha256(convert_to(coalesce(jsonb_agg(to_jsonb(u) order by u.id), '[]'::jsonb)::text,'UTF8')),'hex')
+      from auth.users u) as konten,
+    (select encode(sha256(convert_to(coalesce(jsonb_agg(to_jsonb(p) order by p.id), '[]'::jsonb)::text,'UTF8')),'hex')
+      from public.charwali_profile p) as profile;

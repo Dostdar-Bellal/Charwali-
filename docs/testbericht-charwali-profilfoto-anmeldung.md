@@ -28,3 +28,9 @@ Der gezielte Browserlauf ist `node tests/spielerprofil/vier-browser.mjs --profil
 ## Erneute Anmeldung nach dem Abmelden
 
 Die Anmeldung zeigt standardmäßig E-Mail und Passwort. Das Feld „Spielername“ und die Zustimmung zu den Nutzungsbedingungen gehören zum separat geöffneten Registrierungsformular. Das Anmeldeformular kennzeichnet die Felder für die automatische Ausfüllung durch den Browser. Ein leeres Passwort blockiert die Anmeldung. Der Browserlauf prüfte diese Sperre nach dem Abmelden und danach die erfolgreiche Anmeldung mit Passwort.
+
+## Letzten Spielernamen merken
+
+Das Anmeldefenster zeigt den zuletzt aus dem Supabase-Profil geladenen Spielernamen nach dem Abmelden und Neuladen als Hinweis an. Gespeichert werden lokal nur dieser Name und der Zeitstempel der erfolgreichen Anmeldung. Die Anmeldung verwendet weiter E-Mail und Passwort. Das Passwortfeld bleibt nach dem Neuladen ohne Browser-Autofill leer.
+
+Der isolierte Browserlauf prüfte den Hinweis vor und nach dem Neuladen, einen Kontowechsel im selben Tab, den anschließend aktualisierten Hinweis und ein nach dem Neuladen weiterhin entferntes Foto. Er verglich die vollständigen Testguthaben vor und nach den Profil- und Anmeldeaktionen. Der Lauf und der Produktionsbuild waren erfolgreich.

@@ -166,6 +166,18 @@ export default function App() {
   return <Charwali key={benutzer?.id ?? 'gast'} benutzer={benutzer} />
 }
 
+const letzterSpielerSchluessel = 'charwali-letzter-spieler'
+
+function letztenSpielerLesen() {
+  try {
+    const eintrag = JSON.parse(window.localStorage.getItem(letzterSpielerSchluessel))
+    if (typeof eintrag?.name === 'string' && Number.isFinite(eintrag.angemeldetAm)) return eintrag
+  } catch {
+    // Die Anmeldung funktioniert auch bei gesperrtem Browserspeicher.
+  }
+  return null
+}
+
 function Charwali({ benutzer }) {
   
   const [sortierteHand, setSortierteHand] = useState([])
@@ -191,6 +203,7 @@ function Charwali({ benutzer }) {
   const [passwort, setPasswort] = useState('')
   const [anmeldeName, setAnmeldeName] = useState('')
   const [registrierungOffen, setRegistrierungOffen] = useState(false)
+  const [letzterSpieler] = useState(letztenSpielerLesen)
   const [videoLaeuft, setVideoLaeuft] = useState(false)
   const [packZiel, setPackZiel] = useState(null)
   const [profil, setProfil] = useState(null)
@@ -207,6 +220,21 @@ function Charwali({ benutzer }) {
   const [guthaben, setGuthaben] = useState(null)
   const benutzerId = benutzer?.id
   const registrierterSpielername = profil?.id === benutzerId ? profil?.spieler_name : null
+  const letzteAnmeldung = benutzer?.last_sign_in_at
+  useEffect(() => {
+    if (!registrierterSpielername) return
+    const angemeldetAm = Date.parse(letzteAnmeldung) || 0
+    const bisher = letztenSpielerLesen()
+    if (bisher && bisher.angemeldetAm > angemeldetAm) return
+    try {
+      window.localStorage.setItem(letzterSpielerSchluessel, JSON.stringify({
+        name: registrierterSpielername, angemeldetAm,
+      }))
+    } catch {
+      // Das Profil bleibt auch ohne lokalen Hinweis verfügbar.
+    }
+  }, [registrierterSpielername, letzteAnmeldung])
+
   const { anfragen: trainingAnfragen, stand: trainingsstand, fehler: trainingFehler } =
     useTraining(benutzerId, Boolean(benutzerId && !gewählterTisch && !tischId && !gespeicherterTisch(benutzerId)))
   const trainingsraum = trainingsstand?.raum
@@ -1432,6 +1460,10 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
     {!benutzer && (
       <section className="anmeldung">
         <h2>{registrierungOffen ? 'Spielerkonto registrieren' : 'Spieler-Anmeldung'}</h2>
+        {!registrierungOffen && letzterSpieler && (
+          <p>Zuletzt angemeldet als: <Spielername>{letzterSpieler.name}</Spielername></p>
+        )}
+
 
         <form key={registrierungOffen ? 'registrieren' : 'anmelden'} onSubmit={registrierungOffen
           ? (event) => { event.preventDefault(); void registrieren() }

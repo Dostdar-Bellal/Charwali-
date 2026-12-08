@@ -962,15 +962,20 @@ const anmelden = async (event) => {
   setAuthLaden(true)
   setAuthMeldung('')
 
-  const { error } = await supabase.auth.signInWithPassword({
-    email: adresse,
-    password: kennwort,
-  })
-
-  setAuthLaden(false)
-
-  if (error) {
-    setAuthMeldung(error.message)
+  try {
+    const { error } = await supabase.auth.signInWithPassword({
+      email: adresse,
+      password: kennwort,
+    })
+    if (error) {
+      setAuthMeldung(error.code === 'invalid_credentials'
+        ? 'Anmeldung abgelehnt. Bitte prüfe die E-Mail-Adresse deines Spielerkontos und dein Passwort.'
+        : error.message)
+    }
+  } catch {
+    setAuthMeldung('Die Anmeldung konnte nicht abgeschlossen werden. Bitte versuche es erneut.')
+  } finally {
+    setAuthLaden(false)
   }
 }
 

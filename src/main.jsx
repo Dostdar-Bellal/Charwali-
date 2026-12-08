@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App_neu.jsx'
 import { NeuesPasswort } from './PasswortWiederherstellung.jsx'
-import { istPasswortWiederherstellung } from './supabaseClient.js'
+import { istPasswortWiederherstellung, supabaseKonfigurationsfehler } from './supabaseClient.js'
 import Rechtsseite from './Rechtstexte.jsx'
 
 
@@ -19,8 +19,12 @@ if (istPasswortWiederherstellung && url.hash) {
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
-    {istPasswortWiederherstellung ? <NeuesPasswort tokenHash={tokenHash} />
-      : seite !== null ? <Rechtsseite seite={seite} sprache={sprache} /> : <App />}
+    {seite !== null && !istPasswortWiederherstellung ? <Rechtsseite seite={seite} sprache={sprache} />
+      : supabaseKonfigurationsfehler ? <main className="charwali">
+          <h1>CHARWALI</h1>
+          <p role="alert">{supabaseKonfigurationsfehler}</p>
+        </main>
+        : istPasswortWiederherstellung ? <NeuesPasswort tokenHash={tokenHash} /> : <App />}
   </StrictMode>,
 )
 

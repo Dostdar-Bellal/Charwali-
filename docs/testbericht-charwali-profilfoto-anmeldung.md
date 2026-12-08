@@ -34,3 +34,22 @@ Die Anmeldung zeigt standardmäßig E-Mail und Passwort. Das Feld „Spielername
 Das Anmeldefenster zeigt den zuletzt aus dem Supabase-Profil geladenen Spielernamen nach dem Abmelden und Neuladen als Hinweis an. Gespeichert werden lokal nur dieser Name und der Zeitstempel der erfolgreichen Anmeldung. Die Anmeldung verwendet weiter E-Mail und Passwort. Das Passwortfeld bleibt nach dem Neuladen ohne Browser-Autofill leer.
 
 Der isolierte Browserlauf prüfte den Hinweis vor und nach dem Neuladen, einen Kontowechsel im selben Tab, den anschließend aktualisierten Hinweis und ein nach dem Neuladen weiterhin entferntes Foto. Er verglich die vollständigen Testguthaben vor und nach den Profil- und Anmeldeaktionen. Der Lauf und der Produktionsbuild waren erfolgreich.
+
+## Supabase-Projekt für den lokalen Login prüfen
+
+1. Im Supabase-Dashboard **Charwali-Neu** öffnen und die Projekt-URL, die Projekt-Referenz und den Publishable Key aus demselben Projekt ermitteln.
+2. Im Repository-Hauptverzeichnis auf dem PC `.env.local` prüfen. `VITE_SUPABASE_URL` und `VITE_SUPABASE_PUBLISHABLE_KEY` müssen aus diesem Projekt stammen. Für die standardmäßige gehostete URL kann zusätzlich `VITE_SUPABASE_PROJECT_REF` gesetzt werden. Dann blockiert die App die Anmeldung, wenn die URL auf ein anderes Projekt zeigt. Für lokale Teststacks und eigene Supabase-Domains diese optionale Variable weglassen.
+3. Bereits in der Shell gesetzte Vite-Variablen haben Vorrang. Nach einer Konfigurationskorrektur den Vite-Server neu starten beziehungsweise den Build neu erzeugen.
+4. Im Browser bei der Anmeldung ausschließlich den Hostnamen der Anfrage an `/auth/v1/token` mit der Projekt-URL vergleichen. Als Anmeldekennung dient die E-Mail-Adresse des bestehenden Kontos. Der angezeigte Spielername stammt aus dem Profil. Passwörter, Schlüssel, Header und Anfrageinhalte vertraulich behandeln.
+
+## Nachprüfung des Anmeldefehlers bei Nasir60
+
+Ausgangspunkt war Commit `6a656dc` auf `codex/charwali-tischfreigabe`. Der Client sendet die eingegebene E-Mail-Adresse und das unveränderte Passwort an Supabase Auth. Das Profil wird erst nach erfolgreicher Authentifizierung gelesen. Der Fehlercode `invalid_credentials` unterscheidet nicht zwischen einer für das angesprochene Projekt unbekannten E-Mail-Adresse und einem falschen Passwort.
+
+Die Ursache des gemeldeten Vorfalls bleibt offen. Der Untersuchung standen weder der Zielhost der fehlgeschlagenen Anfrage auf dem PC noch eine verifizierte Projekt-Referenz von Charwali-Neu zur Verfügung. Die Anmeldungen im produktiven Spielerbestand wurden nicht getestet.
+
+Die App zeigt fehlende und ungültige Verbindungsparameter sowie eine Abweichung von der optional konfigurierten Projekt-Referenz separat an. Eine Ablehnung durch Supabase Auth nennt die E-Mail-Adresse des bestehenden Spielerkontos als Anmeldekennung. Danach ist ein neuer Versuch möglich.
+
+Im isolierten Stack aus GoTrue, PostgREST und PostgreSQL 16 wurde die Ablehnung eines falschen Passworts und die anschließende Anmeldung mit dem vorhandenen Passwort reproduziert. Vier Chromium-Sitzungen blieben unabhängig. Die Lobby zeigte den gespeicherten Spielernamen des jeweiligen Kontos. Die Anmeldung ohne Foto, das Entfernen eines Fotos als SQL-`NULL` auch nach Neuladen und die unveränderten Guthaben während der Profil- und Anmeldeprüfungen wurden bestätigt. Der Browser prüfte auch die drei Konfigurationsfehler. Der Produktionsbuild, Oxlint mit 69 Warnungen und die API-Rechte- und Lobby-SQL-Tests waren erfolgreich.
+
+Der vollständige Vier-Spieler-Browserlauf erreichte die Auswertung nach vier Runden. Der erste Lauf hatte nach den erfolgreichen Anmelde- und Profilprüfungen im Tischabschnitt einen Timeout. Die lokalen Basistische waren erst nach der Reservemigration angelegt worden. Mit den Basistischen vor dieser Migration wurde der richtige Testtisch verwendet. Die zusätzlichen Altblockaden-SQL-Tests und die Rechtstexte-Browsertests bei 320, 810 und 1440 Pixeln bestanden.

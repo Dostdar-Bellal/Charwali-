@@ -100,6 +100,21 @@ testlauf: try {
   }
 
   const erster = spieler[0]
+  const urspruenglicheGuthaben = () => sql('select jsonb_agg(to_jsonb(s) order by id) from public.spielstaende s')
+  const startguthaben = urspruenglicheGuthaben()
+  await klick(erster.page, 'Abmelden')
+  await erster.page.getByPlaceholder('Spielername').fill('Nasir60')
+  await erster.page.getByPlaceholder('E-Mail').fill(erster.email)
+  await erster.page.getByPlaceholder('Passwort').fill(pw + '-falsch')
+  await klick(erster.page, 'Anmelden')
+  await erster.page.getByText(/^Anmeldung abgelehnt/).waitFor()
+  assert.equal(await session(erster.page), null)
+  await erster.page.getByPlaceholder('Passwort').fill(pw)
+  await klick(erster.page, 'Anmelden')
+  await erster.page.getByText(/^Angemeldet als: Nasir60$/).waitFor()
+  await erster.page.getByText('Dein Guthaben: 100 Token', { exact: true }).waitFor()
+  assert.equal(urspruenglicheGuthaben(), startguthaben)
+  assert.equal(sql('select count(*) from auth.users'), '4')
   const konto = `set request.jwt.claim.sub = '${erster.id}';`
   sql(`insert into charwali_administratoren values ('${erster.id}');
        insert into charwali_infovideo(spieler_id,abschnitt) values ('${erster.id}',4);
@@ -158,7 +173,18 @@ testlauf: try {
   await klick(erster.page, 'Abmelden')
   await erster.page.getByPlaceholder('E-Mail').fill(erster.email)
   await erster.page.getByPlaceholder('Passwort').fill(pw)
-  assert.equal(await erster.page.getByPlaceholder('Spielername').count(), 0)
+  const nameBeiAnmeldung = erster.page.getByPlaceholder('Spielername')
+  assert.equal(await nameBeiAnmeldung.inputValue(), erster.name)
+  await nameBeiAnmeldung.fill(spieler[1].name)
+  await klick(erster.page, 'Anmelden')
+  await erster.page.getByText('Der Spielername passt nicht zu diesem Konto.', { exact: true }).waitFor()
+  assert.equal(await session(erster.page), null)
+  assert.equal(await erster.page.getByText(/^Angemeldet als:/).count(), 0)
+  await erster.page.reload()
+  await button(erster.page, 'Anmelden').waitFor()
+  assert.equal(await session(erster.page), null)
+  assert.equal(await nameBeiAnmeldung.inputValue(), erster.name)
+  await erster.page.getByPlaceholder('E-Mail').fill(erster.email)
   await erster.page.getByPlaceholder('Passwort').clear()
   await klick(erster.page, 'Anmelden')
   assert.equal(await erster.page.getByPlaceholder('Passwort').evaluate((feld) => feld.validity.valueMissing), true)
@@ -171,7 +197,10 @@ testlauf: try {
   await klick(erster.page, 'Anmelden')
   await pruefeName(erster.page.locator('.spielehalle'), erster.name, erster.dir)
   assert.equal((await session(erster.page)).user.id, erster.id)
+  const erwartetesGuthaben = sql(`select spielstand->>'token' from spielstaende where id='${erster.id}'`)
+  await erster.page.getByText(`Dein Guthaben: ${erwartetesGuthaben} Token`, { exact: true }).waitFor()
   await erster.page.reload()
+  await erster.page.getByText(`Dein Guthaben: ${erwartetesGuthaben} Token`, { exact: true }).waitFor()
   await pruefeName(erster.page.locator('.spielehalle'), erster.name, erster.dir)
   await aufnahme(spieler[2].page, 'lobby-mobil')
 
@@ -195,12 +224,15 @@ testlauf: try {
   }
   for (const { page, email, id, name, dir } of spieler) {
     await klick(page, 'Abmelden')
+    await page.getByPlaceholder('Spielername').fill(name)
     await page.getByPlaceholder('E-Mail').fill(email)
     await page.getByPlaceholder('Passwort').fill(pw)
     await klick(page, 'Anmelden')
     await pruefeName(page.locator('.spielehalle'), name, dir)
     await avatar(page).getByRole('img', { name: 'Standard-Profilbild' }).waitFor()
     assert.equal((await session(page)).user.id, id)
+    const kontostand = sql(`select spielstand->>'token' from spielstaende where id='${id}'`)
+    await page.getByText(`Dein Guthaben: ${kontostand} Token`, { exact: true }).waitFor()
     assert.equal(await page.getByText(email, { exact: true }).count(), 0)
   }
   const fotoAlt = await fotoZuweisen(erster.page, '#ff0000')
@@ -239,6 +271,7 @@ testlauf: try {
   // Gleicher Browserkontext, zweiter Tab: kein Kontowechsel durch Auth-Broadcasts.
   const nachbarTab = await erster.page.context().newPage()
   await nachbarTab.goto(app.href)
+  await nachbarTab.getByPlaceholder('Spielername').fill(spieler[3].name)
   await nachbarTab.getByPlaceholder('E-Mail').fill(spieler[3].email)
   await nachbarTab.getByPlaceholder('Passwort').fill(pw)
   await klick(nachbarTab, 'Anmelden')
@@ -253,6 +286,7 @@ testlauf: try {
   assert.equal(await nachbarTab.getByPlaceholder('Passwort').inputValue(), '')
   const gespeichert = await nachbarTab.evaluate(() => JSON.parse(localStorage.getItem('charwali-letzter-spieler')))
   assert.deepEqual(Object.keys(gespeichert).sort(), ['angemeldetAm', 'name'])
+  await nachbarTab.getByPlaceholder('Spielername').fill(spieler[1].name)
   await nachbarTab.getByPlaceholder('E-Mail').fill(spieler[1].email)
   await nachbarTab.getByPlaceholder('Passwort').fill(pw)
   await klick(nachbarTab, 'Anmelden')

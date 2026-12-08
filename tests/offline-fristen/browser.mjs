@@ -61,12 +61,13 @@ async function konto(n) {
   const { id } = await antwort.json()
   assert.match(id, /^[\da-f-]{36}$/)
   sql(`insert into charwali_profile(id,spieler_name) values ('${id}','${name}')`)
-  return { id, email, passwort }
+  return { id, name, email, passwort }
 }
 async function anmelden(browser, person, mobil = false) {
   const kontext = await browser.newContext({ viewport: mobil ? { width: 390, height: 844 } : { width: 1280, height: 900 } })
   const seite = await kontext.newPage()
   await seite.goto(app.href)
+  await seite.getByPlaceholder('Spielername').fill(person.name)
   await seite.getByPlaceholder('E-Mail').fill(person.email)
   await seite.getByPlaceholder('Passwort').fill(person.passwort)
   await klick(seite, 'Anmelden')

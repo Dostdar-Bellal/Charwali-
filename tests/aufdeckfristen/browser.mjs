@@ -79,6 +79,7 @@ async function spieler(nummer, geraet, name = `Fristentest ${nummer} ${suffix}`,
   }
   const anmelden = async (url = app.href, seite = page) => {
     await seite.goto(url)
+    await seite.getByPlaceholder('Spielername').fill(name)
     await seite.getByPlaceholder('E-Mail').fill(email)
     await seite.getByPlaceholder('Passwort').fill(password)
     await klick(seite, 'Anmelden')

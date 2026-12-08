@@ -15,7 +15,7 @@ import TrainingAuswahl, { Trainingslimit } from './TrainingAuswahl.jsx'
 import useTraining from './useTraining.js'
 import Tischeinladung, { EinladungEingeben, einladungParameter } from './Tischeinladung.jsx'
 import { laender, nameVergeben, nameVorbereiten, namensfehler } from './spielerprofil.js'
-import { supabase } from './supabaseClient.js'
+import { anmeldePruefClient, supabase } from './supabaseClient.js'
 import { istVierling, sortiereHand, vergleichePacks, werte } from './spielregeln.js'
 
 const wartungsmeldung = 'Vorübergehend nicht verfügbar – Wartungsarbeiten'
@@ -153,6 +153,11 @@ function Profilbild({ foto, eigenes = false }) {
       placeItems: 'center', fontSize: eigenes ? '40px' : '28px' }}>👤</div>
 }
 
+function spielerprofilLaden(client, benutzerId) {
+  return client.from('charwali_profile')
+    .select('spieler_name, land_code, profilfoto').eq('id', benutzerId).maybeSingle()
+}
+
 export default function App() {
   const [benutzer, setBenutzer] = useState(null)
   useEffect(() => {
@@ -201,9 +206,9 @@ function Charwali({ benutzer }) {
   const aktualisieren = useRef(() => {})
   const [email, setEmail] = useState('')
   const [passwort, setPasswort] = useState('')
-  const [anmeldeName, setAnmeldeName] = useState('')
   const [registrierungOffen, setRegistrierungOffen] = useState(false)
   const [letzterSpieler] = useState(letztenSpielerLesen)
+  const [anmeldeName, setAnmeldeName] = useState(letzterSpieler?.name ?? '')
   const [videoLaeuft, setVideoLaeuft] = useState(false)
   const [packZiel, setPackZiel] = useState(null)
   const [profil, setProfil] = useState(null)
@@ -858,11 +863,13 @@ const [guthabenVersion, setGuthabenVersion] = useState(0)
       laedt = true
       const abruf = profilAbruf.current
       try {
-        const { data, error } = await supabase.from('charwali_profile')
-          .select('spieler_name, land_code, profilfoto').eq('id', benutzerId).maybeSingle()
+        const { data, error } = await spielerprofilLaden(supabase, benutzerId)
         if (!aktiv || abruf !== profilAbruf.current) return
-        if (error) setAuthMeldung('Profil laden fehlgeschlagen: ' + error.message)
-        else setProfil(data ? { ...data, id: benutzerId } : null)
+        if (error || !data?.spieler_name) {
+          setAuthMeldung('Das gespeicherte Spielerprofil konnte nicht geladen werden.')
+          return
+        }
+        setProfil({ ...data, id: benutzerId })
       } finally {
         laedt = false
       }
@@ -881,7 +888,8 @@ const [guthabenVersion, setGuthabenVersion] = useState(0)
       if (!aktiv) return
       if (error || data?.spielstand?.token == null) {
         setGuthaben(null)
-        setAuthMeldung(error?.message ?? 'Kein gespeichertes Token-Guthaben gefunden.')
+        setAuthMeldung(error ? 'Das gespeicherte Token-Guthaben konnte nicht geladen werden.'
+          : 'Für dieses Konto wurde kein gespeichertes Token-Guthaben gefunden.')
         return
       }
       setGuthaben({ benutzerId, token: data.spielstand.token })
@@ -955,26 +963,54 @@ const anmelden = async (event) => {
   const formular = new FormData(event.currentTarget)
   const adresse = String(formular.get('email') ?? '').trim()
   const kennwort = String(formular.get('password') ?? '')
-  if (!adresse || !kennwort) {
-    setAuthMeldung('Bitte gib deine E-Mail-Adresse und dein Passwort ein.')
+  const name = nameVorbereiten(String(formular.get('spielername') ?? ''))
+  if (!name || !adresse || !kennwort) {
+    setAuthMeldung('Bitte Spielername, E-Mail und Passwort eingeben.')
     return
   }
   setAuthLaden(true)
   setAuthMeldung('')
 
+  const pruefClient = anmeldePruefClient()
+  let uebernommen = false
+  let pruefSitzung
   try {
-    const { error } = await supabase.auth.signInWithPassword({
+    const { data, error } = await pruefClient.auth.signInWithPassword({
       email: adresse,
       password: kennwort,
     })
+    pruefSitzung = data.session
     if (error) {
       setAuthMeldung(error.code === 'invalid_credentials'
         ? 'Anmeldung abgelehnt. Bitte prüfe die E-Mail-Adresse deines Spielerkontos und dein Passwort.'
         : error.message)
+      return
     }
+    if (!pruefSitzung || !data.user) {
+      setAuthMeldung('Die Anmeldung konnte nicht abgeschlossen werden. Bitte versuche es erneut.')
+      return
+    }
+
+    const { data: profil, error: profilfehler } = await spielerprofilLaden(pruefClient, data.user.id)
+    if (profilfehler || !profil?.spieler_name) {
+      setAuthMeldung('Das gespeicherte Spielerprofil konnte nicht geladen werden. Bitte wende dich an die Administration.')
+      return
+    }
+    if (nameVorbereiten(profil.spieler_name) !== name) {
+      setAuthMeldung('Der Spielername passt nicht zu diesem Konto.')
+      return
+    }
+
+    const { error: sitzungsfehler } = await supabase.auth.setSession(pruefSitzung)
+    if (sitzungsfehler) {
+      setAuthMeldung('Die Anmeldung konnte nicht abgeschlossen werden. Bitte versuche es erneut.')
+      return
+    }
+    uebernommen = true
   } catch {
     setAuthMeldung('Die Anmeldung konnte nicht abgeschlossen werden. Bitte versuche es erneut.')
   } finally {
+    if (pruefSitzung && !uebernommen) void pruefClient.auth.signOut({ scope: 'local' })
     setAuthLaden(false)
   }
 }
@@ -1473,11 +1509,9 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
         <form key={registrierungOffen ? 'registrieren' : 'anmelden'} onSubmit={registrierungOffen
           ? (event) => { event.preventDefault(); void registrieren() }
           : anmelden}>
-          {registrierungOffen && (
-            <input type="text" placeholder="Spielername" aria-label="Spielername"
-              className="spielername-eingabe" dir="auto" required
-              value={anmeldeName} onChange={(event) => setAnmeldeName(event.target.value)} />
-          )}
+          <input type="text" name="spielername" placeholder="Spielername" aria-label="Spielername"
+            className="spielername-eingabe" dir="auto" required
+            value={anmeldeName} onChange={(event) => setAnmeldeName(event.target.value)} />
           <input type="email" name="email" placeholder="E-Mail" aria-label="E-Mail"
             autoComplete="username" required value={email} onChange={(event) => setEmail(event.target.value)} />
           <input type="password" name="password" placeholder="Passwort" aria-label="Passwort"
@@ -1496,6 +1530,7 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
         </form>
         {!registrierungOffen && <PasswortVergessen anmeldeEmail={email} />}
         <button type="button" disabled={authLaden} onClick={() => {
+          setAnmeldeName(registrierungOffen ? letzterSpieler?.name ?? '' : '')
           setRegistrierungOffen(!registrierungOffen)
           setPasswort('')
           setBedingungenAkzeptiert(false)
@@ -1516,7 +1551,7 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
       {benutzer && (
   <>
     <div style={{ textAlign: 'center', fontWeight: 'bold', margin: '10px 0' }}>
-      Angemeldet als: <Spielername>{registrierterSpielername || 'Spieler'}</Spielername>
+      {registrierterSpielername && <>Angemeldet als: <Spielername>{registrierterSpielername}</Spielername></>}
       {profil?.id === benutzerId && profil.land_code && (
         <div><Landesflagge code={profil.land_code} /></div>
       )}

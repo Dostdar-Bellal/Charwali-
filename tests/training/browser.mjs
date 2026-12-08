@@ -54,6 +54,7 @@ async function anmelden(name, land, geraet) {
   const context = await engine.newContext(geraet)
   const page = await context.newPage()
   await page.goto(app.href)
+  await page.getByPlaceholder('Spielername').fill(name)
   await page.getByPlaceholder('E-Mail').fill(email)
   await page.getByPlaceholder('Passwort').fill(password)
   await klick(page, 'Anmelden')

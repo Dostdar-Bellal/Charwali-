@@ -26,6 +26,9 @@ try {
   let adminZugriffEntzogen = false
   let drehantwort = 'gewinn'
   let buchung = null
+  const accessToken = [
+    { alg: 'HS256', typ: 'JWT' }, { exp: Math.floor(Date.now() / 1000) + 3600 },
+  ].map((teil) => Buffer.from(JSON.stringify(teil)).toString('base64url')).join('.') + '.bG9rYWw'
   let markierung = null
   const profilSchreibzugriffe = []
   const videoFortschritt = new Map()
@@ -49,13 +52,16 @@ try {
         konto = konten.get(anfrage.postDataJSON().email.split('@')[0])
         const user = { id: konto.id, email: anfrage.postDataJSON().email, aud: 'authenticated',
           user_metadata: { spieler_name: konto.name, is_admin: true, anzeigename: 'Dostdar' } }
-        return antwort({ user, access_token: 'lokaler-test', refresh_token: 'lokaler-test',
+        return antwort({ user, access_token: accessToken, refresh_token: 'lokaler-test',
           expires_in: 3600, token_type: 'bearer' })
       }
+      case '/auth/v1/user':
+        return antwort({ id: konto.id, aud: 'authenticated', user_metadata: { spieler_name: konto.name } })
       case '/auth/v1/logout':
         return route.fulfill({ status: 204 })
       case '/rest/v1/charwali_anzeigen':
       case '/rest/v1/rpc/charwali_feedback_admin':
+      case '/rest/v1/rpc/charwali_anzeigen_admin':
       case '/rest/v1/charwali_lobby_anzeigen':
       case '/rest/v1/charwali_tische':
       case '/rest/v1/charwali_sitzplaetze':
@@ -64,7 +70,7 @@ try {
         return antwort([])
       case '/rest/v1/charwali_profile':
         if (anfrage.method() !== 'GET') profilSchreibzugriffe.push(anfrage.method())
-        return antwort({ spieler_name: konto.name })
+        return antwort([{ spieler_name: konto.name }])
       case '/rest/v1/spielstaende':
         if (anfrage.method() !== 'GET') profilSchreibzugriffe.push(anfrage.method())
         return antwort({ spielstand: { token: konto.name === 'Videospieler'
@@ -144,6 +150,7 @@ try {
   const warten = (text) => seite.getByText(text, { exact: true }).waitFor()
   const audio = () => seite.evaluate(() => window.audioTest)
   async function anmelden(name) {
+    await seite.getByPlaceholder('Spielername').fill(konten.get(name).name)
     await seite.getByPlaceholder('E-Mail').fill(name + '@example.com')
     await seite.getByPlaceholder('Passwort', { exact: true }).fill('test-passwort')
     await button('Anmelden').click()

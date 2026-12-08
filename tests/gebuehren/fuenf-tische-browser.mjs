@@ -73,6 +73,7 @@ async function spielerAnmelden(tisch, sitz) {
     }).observe(document, { subtree: true, childList: true, characterData: true })
   })
   await page.goto(app.href)
+  await page.getByPlaceholder('Spielername').fill(name)
   await page.getByPlaceholder('E-Mail').fill(email)
   await page.getByPlaceholder('Passwort').fill(password)
   await klick(page, 'Anmelden')

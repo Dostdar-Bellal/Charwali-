@@ -147,6 +147,7 @@ try {
   assert.ok(neuLogin.ok)
   assert.equal((await neuLogin.json()).user.id, id)
   await mobil.getByRole('link', { name: 'Zur Anmeldung' }).click()
+  await mobil.getByPlaceholder('Spielername').fill(`ضعیف ${id.slice(0, 8)}`)
   await mobil.getByPlaceholder('E-Mail').fill(email)
   await mobil.getByPlaceholder('Passwort').fill(neueVersion)
   await button(mobil, 'Anmelden').click()

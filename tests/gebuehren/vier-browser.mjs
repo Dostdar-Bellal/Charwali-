@@ -156,6 +156,7 @@ async function platzBesetzen(index) {
   })
   spieler.push({ id, page, name, realtime })
   await page.goto(app.href)
+  await page.getByPlaceholder('Spielername').fill(name)
   await page.getByPlaceholder('E-Mail').fill(email)
   await page.getByPlaceholder('Passwort').fill(password)
   await klick(page, 'Anmelden')

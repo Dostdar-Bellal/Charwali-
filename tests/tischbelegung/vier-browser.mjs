@@ -51,6 +51,7 @@ async function spielerAnmelden(sitz) {
   const page = await context.newPage()
   const anmelden = async (seite) => {
     await seite.goto(app.href)
+    await seite.getByPlaceholder('Spielername').fill(`Test ${sitz}`)
     await seite.getByPlaceholder('E-Mail').fill(email)
     await seite.getByPlaceholder('Passwort').fill(password)
     await klick(seite, 'Anmelden')

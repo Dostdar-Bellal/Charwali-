@@ -33,9 +33,11 @@ async function konto(metadata = {}) {
     email, password, email_confirm: true, user_metadata: metadata,
   }, serviceKey))
   assert.match(id, /^[0-9a-f-]{36}$/)
-  sql(`insert into public.spielstaende values ('${id}','{"token":200,"bestehend":true}',now())`)
+  const name = `Lokal ${id}`
+  sql(`insert into public.charwali_profile(id,spieler_name) values ('${id}','${name}');
+    insert into public.spielstaende values ('${id}','{"token":200,"bestehend":true}',now())`)
   const auth = await antwort(await anfrage('/auth/v1/token?grant_type=password', { email, password }))
-  return { id, email, password, jwt: auth.access_token }
+  return { id, name, email, password, jwt: auth.access_token }
 }
 
 const preise = [5, 10, 20, 50, 100, 200].map((token, index) => ({
@@ -145,6 +147,7 @@ const knopf = (seite, name) => seite.getByRole('button', { name, exact: true })
 async function anmelden(person) {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } })
   await page.goto(app.href)
+  await page.getByPlaceholder('Spielername').fill(person.name)
   await page.getByPlaceholder('E-Mail').fill(person.email)
   await page.getByPlaceholder('Passwort').fill(person.password)
   await knopf(page, 'Anmelden').click()

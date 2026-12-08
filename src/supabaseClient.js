@@ -64,3 +64,15 @@ export function wiederherstellungsClient() {
     },
   })
 }
+
+// Erst nach dem Profilabgleich wird die Sitzung in den aktuellen Tab übernommen.
+export function anmeldePruefClient() {
+  return createClient(supabaseUrl, supabaseKey, {
+    auth: {
+      storageKey: `charwali-anmeldepruefung-${crypto.getRandomValues(new Uint32Array(4)).join('-')}`,
+      persistSession: false,
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
+    },
+  })
+}

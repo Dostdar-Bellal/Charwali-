@@ -78,13 +78,14 @@ const profilRpc = async (page, name, code) => {
 const ueberlaufPruefen = async (page) => assert.ok(await page.evaluate(() =>
   document.documentElement.scrollWidth <= window.innerWidth))
 
-try {
+testlauf: try {
   for (const [index, datenSatz] of daten.entries()) {
     const geraet = [null, null, devices['iPhone 13'], devices['Pixel 7']][index]
     const context = await browser.newContext({ ...geraet, defaultBrowserType: 'chromium' })
     const page = await context.newPage()
     const email = `profil${index}@example.com`
     await page.goto(app.href)
+    await page.getByRole('button', { name: 'Konto erstellen', exact: true }).click()
     const eingabe = page.getByPlaceholder('Spielername')
     await eingabe.fill(datenSatz.original)
     assert.equal(await eingabe.evaluate((el) => getComputedStyle(el).direction), datenSatz.original === datenSatz.name ? datenSatz.dir : 'ltr')
@@ -139,10 +140,10 @@ try {
     await page.getByText(land, { exact: false }).first().waitFor()
     await ueberlaufPruefen(page)
   }
-  const landAnzeige = erster.page.getByText('🇦🇫 Afghanistan', { exact: true })
+  const landAnzeige = erster.page.locator('.spielerland').getByText('Afghanistan', { exact: true })
   await landAnzeige.waitFor()
   await speichern(erster.page, erster.name, 'DE')
-  await erster.page.getByText('🇩🇪 Deutschland', { exact: true }).waitFor()
+  await erster.page.locator('.spielerland').getByText('Deutschland', { exact: true }).waitFor()
   assert.equal(await landAnzeige.count(), 0)
   await speichern(erster.page, erster.name, erster.code)
   await landAnzeige.waitFor()
@@ -157,12 +158,89 @@ try {
   await klick(erster.page, 'Abmelden')
   await erster.page.getByPlaceholder('E-Mail').fill(erster.email)
   await erster.page.getByPlaceholder('Passwort').fill(pw)
+  assert.equal(await erster.page.getByPlaceholder('Spielername').count(), 0)
+  await erster.page.getByPlaceholder('Passwort').clear()
+  await klick(erster.page, 'Anmelden')
+  assert.equal(await erster.page.getByPlaceholder('Passwort').evaluate((feld) => feld.validity.valueMissing), true)
+  assert.equal(await session(erster.page).catch(() => null), null)
+  await erster.page.getByPlaceholder('Passwort').fill(pw)
   await klick(erster.page, 'Anmelden')
   await pruefeName(erster.page.locator('.spielehalle'), erster.name, erster.dir)
   assert.equal((await session(erster.page)).user.id, erster.id)
   await erster.page.reload()
   await pruefeName(erster.page.locator('.spielehalle'), erster.name, erster.dir)
   await aufnahme(spieler[2].page, 'lobby-mobil')
+
+  const fotoBestand = () => sql('select jsonb_agg(to_jsonb(s) order by id) from public.spielstaende s')
+  const guthabenVorFotos = fotoBestand()
+  const avatar = (page) => page.locator('.lobby-profilfoto')
+  const fotoZuweisen = async (page, farbe) => {
+    const png = await page.evaluate((farbe) => {
+      const canvas = document.createElement('canvas')
+      canvas.width = canvas.height = 8
+      const kontext = canvas.getContext('2d')
+      kontext.fillStyle = farbe
+      kontext.fillRect(0, 0, canvas.width, canvas.height)
+      return canvas.toDataURL('image/png').split(',')[1]
+    }, farbe)
+    await avatar(page).locator('input[type=file]').setInputFiles({
+      name: 'profil.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64'),
+    })
+    await page.getByText('Dein Profilfoto wurde gespeichert.', { exact: true }).waitFor()
+    return avatar(page).getByRole('img', { name: 'Mein Profilfoto' }).getAttribute('src')
+  }
+  for (const { page, email, id, name, dir } of spieler) {
+    await klick(page, 'Abmelden')
+    await page.getByPlaceholder('E-Mail').fill(email)
+    await page.getByPlaceholder('Passwort').fill(pw)
+    await klick(page, 'Anmelden')
+    await pruefeName(page.locator('.spielehalle'), name, dir)
+    await avatar(page).getByRole('img', { name: 'Standard-Profilbild' }).waitFor()
+    assert.equal((await session(page)).user.id, id)
+    assert.equal(await page.getByText(email, { exact: true }).count(), 0)
+  }
+  const fotoAlt = await fotoZuweisen(erster.page, '#ff0000')
+  await erster.page.reload()
+  await pruefeName(erster.page.locator('.spielehalle'), erster.name, erster.dir)
+  assert.equal(await avatar(erster.page).getByRole('img', { name: 'Mein Profilfoto' }).getAttribute('src'), fotoAlt)
+  const fotoNeu = await fotoZuweisen(erster.page, '#00ff00')
+  assert.notEqual(fotoNeu, fotoAlt)
+  await klick(erster.page, 'Profilfoto entfernen')
+  await avatar(erster.page).getByRole('img', { name: 'Standard-Profilbild' }).waitFor()
+  assert.equal(sql(`select profilfoto is null from public.charwali_profile where id='${erster.id}'`), 't')
+  spieler[1].foto = await fotoZuweisen(spieler[1].page, '#0000ff')
+  spieler[2].foto = await fotoZuweisen(spieler[2].page, '#ff00ff')
+  assert.notEqual(spieler[1].foto, spieler[2].foto)
+  await klick(spieler[1].page, 'Abmelden')
+  await spieler[1].page.getByPlaceholder('E-Mail').fill(spieler[1].email)
+  await spieler[1].page.getByPlaceholder('Passwort').fill(pw)
+  await klick(spieler[1].page, 'Anmelden')
+  assert.equal(await avatar(spieler[1].page).getByRole('img', { name: 'Mein Profilfoto' }).getAttribute('src'), spieler[1].foto)
+  assert.equal(fotoBestand(), guthabenVorFotos)
+
+  // Ein fremder impliziter Auth-Link darf die Sitzung dieses Tabs nicht ersetzen.
+  const fremdeSitzung = await session(erster.page)
+  const url = new URL(app)
+  url.hash = new URLSearchParams({ access_token: fremdeSitzung.access_token, refresh_token: fremdeSitzung.refresh_token })
+  await spieler[3].page.goto(url.href)
+  await pruefeName(spieler[3].page.locator('.spielehalle'), spieler[3].name, spieler[3].dir)
+  assert.equal((await session(spieler[3].page)).user.id, spieler[3].id)
+  await spieler[3].page.goto(app.href)
+  assert.equal(new Set(await Promise.all(spieler.map(async ({ page }) => (await session(page)).user.id))).size, 4)
+  // Gleicher Browserkontext, zweiter Tab: kein Kontowechsel durch Auth-Broadcasts.
+  const nachbarTab = await erster.page.context().newPage()
+  await nachbarTab.goto(app.href)
+  await nachbarTab.getByPlaceholder('E-Mail').fill(spieler[3].email)
+  await nachbarTab.getByPlaceholder('Passwort').fill(pw)
+  await klick(nachbarTab, 'Anmelden')
+  await pruefeName(nachbarTab.locator('.spielehalle'), spieler[3].name, spieler[3].dir)
+  assert.equal((await session(nachbarTab)).user.id, spieler[3].id)
+  await pruefeName(erster.page.locator('.spielehalle'), erster.name, erster.dir)
+  await klick(nachbarTab, 'Abmelden')
+  await nachbarTab.close()
+  await pruefeName(erster.page.locator('.spielehalle'), erster.name, erster.dir)
+  assert.equal((await session(erster.page)).user.id, erster.id)
+  console.log('PASS freiwillige Fotos, Änderung, Entfernung, vier Anmeldungen, Auth-Link-Schutz und vollständiger Guthabenvergleich')
 
   // Direkte API-Schreibversuche müssen dieselben Regeln einhalten.
   for (const [name, code] of [['', 'AF'], ['A\u200bB', 'AF'], ['A\u202eB', 'AF'], ['ÉLODIE 19', 'AF'], ['Gültig', 'ZZ']]) {
@@ -197,7 +275,11 @@ try {
   for (const { page, id } of spieler) {
     for (const { id: andereId, name, dir } of spieler) {
       const index = (Number(sitze.get(andereId)) - Number(sitze.get(id)) + 4) % 4
-      await pruefeName(page.locator(`.spieler.${['unten', 'rechts', 'oben', 'links'][index]} h3`), name, dir)
+      const sitz = page.locator(`.spieler.${['unten', 'rechts', 'oben', 'links'][index]}`)
+      await pruefeName(sitz.locator('h3'), name, dir)
+      const foto = spieler.find(({ id }) => id === andereId).foto
+      if (foto) await sitz.locator(`img[src="${foto}"]`).waitFor()
+      else await sitz.getByRole('img', { name: 'Standard-Profilbild' }).waitFor()
     }
     assert.equal(await page.locator('.tisch').evaluate((el) => getComputedStyle(el).direction), 'ltr')
   }
@@ -222,37 +304,54 @@ try {
   for (const { page } of spieler) await pruefeName(page.locator('.kartengeber-anzeige'), geber.name, geber.dir)
   await klick(geber.page, 'Karten verteilen')
   await pruefeName(erster.page.locator('.tisch-mitte p').filter({ hasText: 'verteilt die Karten' }), geber.name, geber.dir)
+  if (process.argv.includes('--profilfoto')) {
+    await warteAuf(() => spiel().phase === 'verteilen')
+    assert.equal(sql(`select count(*) from public.charwali_spieler_karten where tisch_id='${tischId}'`), '4')
+    console.log('PASS vier Tischbeitritte, Fotozuordnung, Kartengeber und Karten verteilt')
+    break testlauf
+  }
 
-  for (const { page, id } of spieler) {
+  // The four real browsers share one server-side sorting deadline.
+  await Promise.all(spieler.map(async ({ page, id }) => {
     await page.getByRole('heading', { name: 'Deine vier Packs' }).waitFor()
     const karten = JSON.parse(sql(`select karten from charwali_spieler_karten where tisch_id='${tischId}' and spieler_id='${id}'`))
-    // Der persische Testspieler verwendet auch das Ass und gewinnt die erste Runde.
     const start = id === erster.id ? 1 : 0
     const packs = Array.from({ length: 4 }, (_, n) => karten.slice(start + n * 3, start + n * 3 + 3))
     packs.sort((a, b) => vergleichePacks(b, a))
     for (const [index, pack] of packs.entries()) {
+      const zielfeld = page.locator('.pack-feld').nth(index)
       for (const karte of pack) {
-        await page.locator('.eigene-hand').getByRole('button', { name: `${karte.name} ${karte.farbe}`, exact: true }).dragTo(page.locator('.pack-feld').nth(index))
+        const name = `${karte.name} ${karte.farbe}`
+        await page.locator('.eigene-hand').getByRole('button', { name, exact: true }).dragTo(zielfeld)
+        await zielfeld.locator('.pack-karten').getByRole('button', { name, exact: true }).waitFor()
       }
     }
     await klick(page, 'Letzte Karte ablegen')
     await klick(page, 'Runden starten')
-  }
+  }))
 
   await warteAuf(() => spiel().phase === 'runde')
-  for (let pos = 0; pos < 4; pos++) {
-    const status = spiel().spielstatus
-    const aufdecker = spieler.find(({ id }) => id === status.aufdeckReihenfolge[pos])
-    await pruefeName(erster.page.locator('.statusbereich p').filter({ hasText: 'deckt auf' }), aufdecker.name, aufdecker.dir)
-    await klick(aufdecker.page, pos ? 'Nächste Karte aufdecken' : 'Erste Karte aufdecken')
-    await warteAuf(() => spiel().spielstatus.revision > status.revision)
+  for (let runde = 0; runde < 4; runde++) {
+    for (let pos = 0; pos < 4; pos++) {
+      const status = spiel().spielstatus
+      assert.equal(status.aufdeckPosition, pos)
+      const aufdecker = spieler.find(({ id }) => id === status.aufdeckReihenfolge[pos])
+      const aufdecken = button(aufdecker.page, pos ? 'Nächste Karte aufdecken' : 'Erste Karte aufdecken')
+      await aufdecken.waitFor()
+      await pruefeName(aufdecker.page.locator('.statusbereich p').filter({ hasText: 'deckt auf' }), aufdecker.name, aufdecker.dir)
+      await aufdecken.click()
+      await warteAuf(() => spiel().spielstatus.revision > status.revision)
+    }
+    const ergebnis = spiel().spielstatus.rundeErgebnisse[runde]
+    const sieger = spieler.find(({ id }) => id === ergebnis.gewinnerId)
+    assert.ok(sieger, 'Der Rundengewinner muss einem der vier Konten entsprechen.')
+    await Promise.all(spieler.map(async ({ page }) => {
+      await pruefeName(page.locator('.statusbereich p').filter({ hasText: 'gewinnt' }), sieger.name, sieger.dir)
+      await pruefeName(page.locator('.spieler-titel-aktiv'), sieger.name, sieger.dir)
+    }))
   }
-  const sieger = spieler.find(({ id }) => id === spiel().spielstatus.rundeErgebnisse[0].gewinnerId)
-  assert.equal(sieger.id, erster.id)
-  for (const { page } of spieler) {
-    await pruefeName(page.locator('.statusbereich p').filter({ hasText: 'gewinnt' }), sieger.name, sieger.dir)
-    await pruefeName(page.locator('.spieler-titel-aktiv'), sieger.name, sieger.dir)
-  }
+  assert.equal(spiel().phase, 'auswertung')
+
   await aufnahme(spieler[2].page, 'gewinner-mobil')
   console.log('Vier unabhängige Chromium-Sitzungen: Registrierung, Profil, Anmeldung, Sitzpositionen, Kartengeber, Aufdecken und Gewinner geprüft.')
 } finally {

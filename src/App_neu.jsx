@@ -139,7 +139,34 @@ function Spielpack({ karten = [], verdeckt = false, gewonnen = false }) {
   )
 }
 
+function Profilbild({ foto, eigenes = false }) {
+  const [defekt, setDefekt] = useState(false)
+  const groesse = eigenes ? '75px' : 'var(--profil-symbol, 65px)'
+  const rahmen = { width: groesse, height: groesse, borderRadius: '50%', margin: '0 auto 5px' }
+  if (foto && !defekt) {
+    return <img src={foto} alt={eigenes ? 'Mein Profilfoto' : ''} draggable={false}
+      onError={() => setDefekt(true)} onContextMenu={(event) => event.preventDefault()}
+      style={{ ...rahmen, objectFit: 'cover', display: 'block' }} />
+  }
+  return <div role="img" aria-label="Standard-Profilbild"
+    style={{ ...rahmen, background: eigenes ? undefined : '#ddd', display: 'grid',
+      placeItems: 'center', fontSize: eigenes ? '40px' : '28px' }}>👤</div>
+}
+
 export default function App() {
+  const [benutzer, setBenutzer] = useState(null)
+  useEffect(() => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      setBenutzer(session?.user ?? null)
+    })
+    return () => subscription.unsubscribe()
+  }, [])
+
+  // Tischdaten und ausstehende Profilantworten gehören jeweils zu einem Konto.
+  return <Charwali key={benutzer?.id ?? 'gast'} benutzer={benutzer} />
+}
+
+function Charwali({ benutzer }) {
   
   const [sortierteHand, setSortierteHand] = useState([])
   const [packs, setPacks] = useState(leerePacks)
@@ -163,7 +190,7 @@ export default function App() {
   const [email, setEmail] = useState('')
   const [passwort, setPasswort] = useState('')
   const [anmeldeName, setAnmeldeName] = useState('')
-  const [benutzer, setBenutzer] = useState(null)
+  const [registrierungOffen, setRegistrierungOffen] = useState(false)
   const [videoLaeuft, setVideoLaeuft] = useState(false)
   const [packZiel, setPackZiel] = useState(null)
   const [profil, setProfil] = useState(null)
@@ -179,8 +206,7 @@ export default function App() {
   const sortierEntwurfWarteschlange = useRef(Promise.resolve())
   const [guthaben, setGuthaben] = useState(null)
   const benutzerId = benutzer?.id
-  const registrierterSpielername = (profil?.id === benutzerId ? profil?.spieler_name : null) ||
-    benutzer?.user_metadata?.spieler_name
+  const registrierterSpielername = profil?.id === benutzerId ? profil?.spieler_name : null
   const { anfragen: trainingAnfragen, stand: trainingsstand, fehler: trainingFehler } =
     useTraining(benutzerId, Boolean(benutzerId && !gewählterTisch && !tischId && !gespeicherterTisch(benutzerId)))
   const trainingsraum = trainingsstand?.raum
@@ -739,9 +765,11 @@ export default function App() {
   }, [phase, handId, sortierFrist])
 
 const [authMeldung, setAuthMeldung] = useState('')
+const profilAbruf = useRef(0)
+const fotoDatei = useRef(null)
 const eigenesProfilfoto = profil?.id === benutzerId ? profil?.profilfoto : null
 const spielerFotos = sichtbareSitze.map((sitz) =>
-  sitz.spieler_id === benutzerId ? eigenesProfilfoto : sitz.profilfoto)
+  sitz.spieler_id && (sitz.spieler_id === benutzerId ? eigenesProfilfoto : sitz.profilfoto))
 
 async function spielerFotoAendern(event) {
   const datei = event.currentTarget.files[0]
@@ -760,35 +788,56 @@ async function spielerFotoAendern(event) {
       canvas.height = Math.max(1, Math.round(bild.height * faktor))
       canvas.getContext('2d').drawImage(bild, 0, 0, canvas.width, canvas.height)
       bild.close()
-      const profilfoto = canvas.toDataURL('image/jpeg', 0.8)
-      const { error } = await supabase.rpc('charwali_profilfoto_speichern', { p_foto: profilfoto })
-      if (error) throw error
-      setProfil((bisher) => bisher?.id === benutzerId ? { ...bisher, profilfoto } : bisher)
-      setMeldung('Dein Profilfoto wurde gespeichert.')
+      await profilfotoSpeichern(canvas.toDataURL('image/jpeg', 0.8))
     } catch (error) {
       setMeldung('Profilfoto konnte nicht gespeichert werden. ' + error.message)
+    }
+  })
+}
+async function profilfotoSpeichern(profilfoto) {
+  const { data: { session }, error: sitzungsfehler } = await supabase.auth.getSession()
+  if (sitzungsfehler || session?.user?.id !== benutzerId) {
+    throw new Error('Die Anmeldung hat sich geändert. Bitte versuche es erneut.')
+  }
+  // Ein späterer Sitzungswechsel darf diesen Schreibzugriff keinem anderen Konto zuordnen.
+  const { error } = await supabase.rpc('charwali_profilfoto_speichern', { p_foto: profilfoto })
+    .setHeader('Authorization', 'Bearer ' + session.access_token)
+  if (error) throw error
+  profilAbruf.current += 1
+  setProfil((bisher) => bisher?.id === benutzerId ? { ...bisher, profilfoto } : bisher)
+  setMeldung(profilfoto ? 'Dein Profilfoto wurde gespeichert.' : 'Dein Profilfoto wurde entfernt.')
+}
+
+function spielerFotoEntfernen() {
+  return tischAktion(async () => {
+    try {
+      await profilfotoSpeichern(null)
+    } catch (error) {
+      setMeldung('Profilfoto konnte nicht entfernt werden. ' + error.message)
     }
   })
 }
 const [authLaden, setAuthLaden] = useState(false)
 const [bedingungenAkzeptiert, setBedingungenAkzeptiert] = useState(false)
 const [guthabenVersion, setGuthabenVersion] = useState(0)
-  useEffect(() => {
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-      setBenutzer(session?.user ?? null)
-    })
-    return () => subscription.unsubscribe()
-  }, [])
 
   useEffect(() => {
     if (!benutzerId) return
     let aktiv = true
+    let laedt = false
     const laden = async () => {
-      const { data, error } = await supabase.from('charwali_profile')
-        .select('spieler_name, land_code, profilfoto').eq('id', benutzerId).maybeSingle()
-      if (!aktiv) return
-      if (error) setAuthMeldung('Profil laden fehlgeschlagen: ' + error.message)
-      else setProfil(data ? { ...data, id: benutzerId } : null)
+      if (laedt) return
+      laedt = true
+      const abruf = profilAbruf.current
+      try {
+        const { data, error } = await supabase.from('charwali_profile')
+          .select('spieler_name, land_code, profilfoto').eq('id', benutzerId).maybeSingle()
+        if (!aktiv || abruf !== profilAbruf.current) return
+        if (error) setAuthMeldung('Profil laden fehlgeschlagen: ' + error.message)
+        else setProfil(data ? { ...data, id: benutzerId } : null)
+      } finally {
+        laedt = false
+      }
     }
     void laden()
     const timer = setInterval(laden, pollIntervall)
@@ -873,13 +922,21 @@ const registrieren = async () => {
   setBedingungenAkzeptiert(false)
   setAuthMeldung('Registrierung erfolgreich.')
 }
-const anmelden = async () => {
+const anmelden = async (event) => {
+  event.preventDefault()
+  const formular = new FormData(event.currentTarget)
+  const adresse = String(formular.get('email') ?? '').trim()
+  const kennwort = String(formular.get('password') ?? '')
+  if (!adresse || !kennwort) {
+    setAuthMeldung('Bitte gib deine E-Mail-Adresse und dein Passwort ein.')
+    return
+  }
   setAuthLaden(true)
   setAuthMeldung('')
 
   const { error } = await supabase.auth.signInWithPassword({
-    email: email.trim(),
-    password: passwort,
+    email: adresse,
+    password: kennwort,
   })
 
   setAuthLaden(false)
@@ -890,7 +947,7 @@ const anmelden = async () => {
 }
 
   const abmelden = async () => {
-    const { error } = await supabase.auth.signOut()
+    const { error } = await supabase.auth.signOut({ scope: 'local' })
     if (error) {
       setAuthMeldung(error.message)
       return
@@ -922,6 +979,7 @@ const anmelden = async () => {
         setProfilFehler(error.code === '23505' ? nameVergeben : error.message)
         return
       }
+      profilAbruf.current += 1
       setProfil((bisher) => ({ ...bisher, ...data, id: benutzerId }))
       setProfilEntwurf(null)
       setAuthMeldung('Profil gespeichert.')
@@ -1373,43 +1431,39 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
   <>
     {!benutzer && (
       <section className="anmeldung">
-        <h2>Spieler-Anmeldung</h2>
+        <h2>{registrierungOffen ? 'Spielerkonto registrieren' : 'Spieler-Anmeldung'}</h2>
 
-        <input
-          type="text"
-          placeholder="Spielername"
-          className="spielername-eingabe"
-          dir="auto"
-          value={anmeldeName}
-          onChange={(e) => setAnmeldeName(e.target.value)}
-        />
+        <form key={registrierungOffen ? 'registrieren' : 'anmelden'} onSubmit={registrierungOffen
+          ? (event) => { event.preventDefault(); void registrieren() }
+          : anmelden}>
+          {registrierungOffen && (
+            <input type="text" placeholder="Spielername" aria-label="Spielername"
+              className="spielername-eingabe" dir="auto" required
+              value={anmeldeName} onChange={(event) => setAnmeldeName(event.target.value)} />
+          )}
+          <input type="email" name="email" placeholder="E-Mail" aria-label="E-Mail"
+            autoComplete="username" required value={email} onChange={(event) => setEmail(event.target.value)} />
+          <input type="password" name="password" placeholder="Passwort" aria-label="Passwort"
+            autoComplete={registrierungOffen ? 'new-password' : 'current-password'} required
+            value={passwort} onChange={(event) => setPasswort(event.target.value)} />
 
-        <input
-          type="email"
-          placeholder="E-Mail"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-        />
-
-        <input
-          type="password"
-          placeholder="Passwort"
-          value={passwort}
-          onChange={(e) => setPasswort(e.target.value)}
-        />
-
-        <label className="recht-bestaetigung">
-          <input type="checkbox" checked={bedingungenAkzeptiert} onChange={(event) => setBedingungenAkzeptiert(event.target.checked)} />
-          <span>Ich akzeptiere die <a href={rechtslink('nutzungsbedingungen')} target="_blank" rel="noopener noreferrer">Nutzungsbedingungen</a> (Entwurf).</span>
-        </label>
-        <button type="button" onClick={registrieren} disabled={authLaden || !bedingungenAkzeptiert}>
-          Registrieren
-        </button>
-
-        <button type="button" onClick={anmelden} disabled={authLaden}>
-          Anmelden
-        </button>
-        <PasswortVergessen anmeldeEmail={email} />
+          {registrierungOffen && (
+            <label className="recht-bestaetigung">
+              <input type="checkbox" checked={bedingungenAkzeptiert} onChange={(event) => setBedingungenAkzeptiert(event.target.checked)} />
+              <span>Ich akzeptiere die <a href={rechtslink('nutzungsbedingungen')} target="_blank" rel="noopener noreferrer">Nutzungsbedingungen</a> (Entwurf).</span>
+            </label>
+          )}
+          <button type="submit" disabled={authLaden || (registrierungOffen && !bedingungenAkzeptiert)}>
+            {registrierungOffen ? 'Registrieren' : 'Anmelden'}
+          </button>
+        </form>
+        {!registrierungOffen && <PasswortVergessen anmeldeEmail={email} />}
+        <button type="button" disabled={authLaden} onClick={() => {
+          setRegistrierungOffen(!registrierungOffen)
+          setPasswort('')
+          setBedingungenAkzeptiert(false)
+          setAuthMeldung('')
+        }}>{registrierungOffen ? 'Zur Anmeldung' : 'Konto erstellen'}</button>
         <RechtLinks bezeichnung="Rechtliche Informationen zur Anmeldung" />
 
       </section>
@@ -1425,7 +1479,7 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
       {benutzer && (
   <>
     <div style={{ textAlign: 'center', fontWeight: 'bold', margin: '10px 0' }}>
-      Angemeldet als: <Spielername>{(profil?.id === benutzerId && profil.spieler_name) || benutzer.user_metadata?.spieler_name || benutzer.email}</Spielername>
+      Angemeldet als: <Spielername>{registrierterSpielername || 'Spieler'}</Spielername>
       {profil?.id === benutzerId && profil.land_code && (
         <div><Landesflagge code={profil.land_code} /></div>
       )}
@@ -1464,39 +1518,14 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
       )
     )}
     <div className="lobby-profilfoto" style={{ textAlign: 'center', margin: '15px 0' }}>
-      <label style={{ cursor: 'pointer' }}>
-        <img
-          src={eigenesProfilfoto || undefined}
-          alt="Mein Profilfoto"
-          onError={(event) => {
-            event.currentTarget.style.display = 'none'
-          }}
-          onContextMenu={(event) => event.preventDefault()}
-          draggable={false}
-          style={{
-            width: '75px',
-            height: '75px',
-            borderRadius: '50%',
-            objectFit: 'cover',
-            display: eigenesProfilfoto ? 'block' : 'none',
-            margin: '0 auto 5px',
-          }}
-        />
-
-        {!eigenesProfilfoto && (
-          <div style={{ fontSize: '40px' }}>👤</div>
-        )}
-
-        <span>Mein Profilfoto ändern</span>
-
-        <input
-          type="file"
-          accept="image/*"
-          style={{ display: 'none' }}
-          disabled={beschaeftigt}
-          onChange={spielerFotoAendern}
-        />
-      </label>
+      <Profilbild key={eigenesProfilfoto} foto={eigenesProfilfoto} eigenes />
+      <button type="button" disabled={beschaeftigt || profil?.id !== benutzerId} onClick={() => fotoDatei.current?.click()}>
+        {eigenesProfilfoto ? 'Mein Profilfoto ändern' : 'Profilfoto hinzufügen (freiwillig)'}
+      </button>
+      <input ref={fotoDatei} type="file" accept="image/*" hidden onChange={spielerFotoAendern} />
+      {eigenesProfilfoto && (
+        <button type="button" disabled={beschaeftigt} onClick={spielerFotoEntfernen}>Profilfoto entfernen</button>
+      )}
     </div>
     <button
   type="button"
@@ -1884,41 +1913,8 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
             }`}
            key={index}
 >
-  {spielerFotos[index] ? (
-    <img
-      src={spielerFotos[index]}
-      alt=""
-      draggable={false}
-      onContextMenu={(event) => event.preventDefault()}
-      style={{
-        width: 'var(--profil-symbol, 65px)',
-        height: 'var(--profil-symbol, 65px)',
-        borderRadius: '50%',
-        objectFit: 'cover',
-        display: 'block',
-        margin: '0 auto 5px',
-        userSelect: 'none',
-      }}
-    />
-  ) : (
-    <div
-      style={{
-        width: 'var(--profil-symbol, 65px)',
-        height: 'var(--profil-symbol, 65px)',
-        borderRadius: '50%',
-        background: '#ddd',
-        margin: '0 auto 5px',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        fontSize: '28px',
-      }}
-    >
-      👤
-    </div>
-  )}
+  <Profilbild key={spielerFotos[index]} foto={spielerFotos[index]} />
 
-             
    <h3 className={
   (markierterSpieler && markierterSpieler === sichtbareSitze[index]?.spieler_id) ||
   (geberAnzeigeId && geberAnzeigeId === sichtbareSitze[index]?.spieler_id)

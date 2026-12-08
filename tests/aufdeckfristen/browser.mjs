@@ -55,6 +55,7 @@ async function spieler(nummer, geraet, name = `Fristentest ${nummer} ${suffix}`,
   const page = await context.newPage()
   if (registrieren) {
     await page.goto(app.href)
+    await page.getByRole('button', { name: 'Konto erstellen', exact: true }).click()
     await page.getByPlaceholder('Spielername').fill(name)
     await page.getByPlaceholder('E-Mail').fill(email)
     await page.getByPlaceholder('Passwort').fill(password)

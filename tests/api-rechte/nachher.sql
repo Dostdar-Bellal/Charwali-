@@ -75,6 +75,13 @@ begin
   perform public.charwali_profilfoto_speichern('data:image/jpeg;base64,/9j/2Q==');
   assert (select profilfoto='data:image/jpeg;base64,/9j/2Q==' from public.charwali_profile);
   perform set_config('request.jwt.claim.sub','a1000000-0000-4000-8000-000000000002',true);
+  assert (select profilfoto is null from public.charwali_profile);
+  perform public.charwali_profilfoto_speichern(null);
+  perform set_config('request.jwt.claim.sub','a1000000-0000-4000-8000-000000000001',true);
+  assert (select profilfoto='data:image/jpeg;base64,/9j/2Q==' from public.charwali_profile);
+  perform public.charwali_profilfoto_speichern(null);
+  assert (select profilfoto is null from public.charwali_profile);
+  perform set_config('request.jwt.claim.sub','a1000000-0000-4000-8000-000000000002',true);
   update public.charwali_sitzplaetze set bereit=false where spieler_id=auth.uid();
   assert found;
   update public.charwali_sitzplaetze set bereit=false where spieler_id<>auth.uid();

@@ -64,13 +64,14 @@ try {
     }
 
     assert.deepEqual(anfragen, [])
+    await page.getByRole('button', { name: 'Konto erstellen', exact: true }).click()
     await page.getByPlaceholder('Spielername').fill('Rechtstest')
     await page.getByPlaceholder('E-Mail').fill('rechtstest@example.invalid')
     await page.getByPlaceholder('Passwort').fill('Testpasswort')
     const registrieren = page.getByRole('button', { name: 'Registrieren', exact: true })
     const bestaetigen = page.getByRole('checkbox', { name: /Ich akzeptiere die Nutzungsbedingungen/ })
     assert.ok(await registrieren.isDisabled())
-    assert.equal(await page.getByRole('button', { name: 'Anmelden', exact: true }).isEnabled(), true)
+    assert.equal(await page.getByRole('button', { name: 'Zur Anmeldung', exact: true }).isEnabled(), true)
     assert.equal(registrierungen.length, 0)
     await bestaetigen.check()
     assert.ok(await registrieren.isEnabled())

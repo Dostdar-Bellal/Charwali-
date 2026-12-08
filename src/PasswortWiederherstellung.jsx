@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { passwortWiederherstellungsPfad, supabase, wiederherstellungsClient } from './supabaseClient.js'
+import { passwortWiederherstellungsPfad, wiederherstellungsClient } from './supabaseClient.js'
 import './PasswortWiederherstellung.css'
 
 const versandHinweis = 'Wenn zu dieser E-Mail-Adresse ein Konto gehört, erhältst du einen Link zum Zurücksetzen. Prüfe auch den Spam-Ordner.'
@@ -9,6 +9,7 @@ export function PasswortVergessen({ anmeldeEmail }) {
   const [offen, setOffen] = useState(false)
   const [email, setEmail] = useState('')
   const [sendet, setSendet] = useState(false)
+  const recovery = useRef(null)
   const [meldung, setMeldung] = useState('')
 
   async function linkSenden(event) {
@@ -22,7 +23,8 @@ export function PasswortVergessen({ anmeldeEmail }) {
     setSendet(true)
     setMeldung('')
     try {
-      await supabase.auth.resetPasswordForEmail(email.trim(), {
+      const client = recovery.current ??= wiederherstellungsClient()
+      await client.auth.resetPasswordForEmail(email.trim(), {
         redirectTo: new URL(passwortWiederherstellungsPfad, window.location.origin).href,
       })
     } catch {

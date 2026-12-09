@@ -63,6 +63,7 @@ async function spielerAnmelden(tisch, sitz) {
        insert into spielstaende values ('${id}','{"token":200}',now())`)
   const context = await browser.newContext()
   const page = await context.newPage()
+  page.setDefaultTimeout(20000)
   await page.addInitScript(() => {
     window.charwaliTestergebnisse = []
     new MutationObserver(() => {
@@ -164,16 +165,18 @@ async function spieleTisch([nummer, einsatz, gebuehrGesamt], start) {
       where tisch_id='${tableId}' and spieler_id='${id}'`))
     assert.equal(karten.length, 13)
     for (const [index, pack] of teilePacks(karten).entries()) {
+      await page.getByLabel('Karten beim Antippen ablegen in').selectOption(String(index))
       for (const karte of pack) {
         await page.locator('.eigene-hand').getByRole('button',
           { name: `${karte.name} ${karte.farbe}`, exact: true })
-          .dragTo(page.locator('.pack-feld').nth(index), { timeout: 15000 })
+          .click({ timeout: 15000 })
       }
     }
     await klick(page, 'Letzte Karte ablegen')
     await klick(page, 'Runden starten')
   })
   await warteAuf(() => spiel().phase === 'runde', `Sortierung an Tisch ${nummer}`)
+  console.log(`Tisch ${nummer}: Sortierung bestätigt`)
   assert.equal(sql(`select count(distinct k->>'id')
     from charwali_spieler_karten h, jsonb_array_elements(h.karten) k where h.tisch_id='${tableId}'`), '52')
 

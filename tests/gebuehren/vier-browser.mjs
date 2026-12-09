@@ -57,17 +57,17 @@ const pageFuer = (id) => {
 }
 
 function teilePacks(karten, vierling) {
-  const nachRang = new Map()
-  for (const karte of karten) {
-    nachRang.set(karte.rang, [...(nachRang.get(karte.rang) ?? []), karte])
+  if (vierling) {
+    const nachRang = new Map()
+    for (const karte of karten) {
+      nachRang.set(karte.rang, [...(nachRang.get(karte.rang) ?? []), karte])
+    }
+    const quad = [...nachRang.values()].find((gruppe) => gruppe.length === 4)
+    assert.ok(quad)
+    return [quad]
   }
-  const quad = vierling ? [...nachRang.values()].find((gruppe) => gruppe.length === 4) : []
-  assert.ok(quad)
-  const rest = karten.filter((karte) => !quad.includes(karte))
-  const anzahl = vierling ? 3 : 4
-  const packs = Array.from({ length: anzahl }, (_, n) => rest.slice(n * 3, n * 3 + 3))
-  packs.sort((a, b) => vergleichePacks(b, a))
-  return vierling ? [quad, ...packs] : packs
+  const packs = Array.from({ length: 4 }, (_, n) => karten.slice(n * 3, n * 3 + 3))
+  return packs.sort((a, b) => vergleichePacks(b, a))
 }
 
 async function verteile(vierlingSpieler, nachWechsel = false) {
@@ -93,14 +93,15 @@ async function verteile(vierlingSpieler, nachWechsel = false) {
     assert.equal(karten.length, 13)
     const packs = teilePacks(karten, id === vierlingSpieler)
     for (const [index, pack] of packs.entries()) {
+      await page.getByLabel('Karten beim Antippen ablegen in').selectOption(String(index))
       for (const karte of pack) {
         const card = page.locator('.eigene-hand').getByRole('button', {
           name: `${karte.name} ${karte.farbe}`, exact: true,
         })
-        await card.dragTo(page.locator('.pack-feld').nth(index), { timeout: 10000 })
+        await card.click({ timeout: 10000 })
       }
     }
-    if (id !== vierlingSpieler) await klick(page, 'Letzte Karte ablegen')
+    await klick(page, id === vierlingSpieler ? '9 Restkarten ablegen' : 'Letzte Karte ablegen')
     await klick(page, 'Runden starten')
   }))
   await warteAuf(() => spiel().phase === 'runde', 'Alle vier Packs bestätigt')
@@ -142,10 +143,13 @@ async function platzBesetzen(index) {
   assert.ok(response.ok, JSON.stringify(user))
   const { id } = user
   assert.match(id, /^[0-9a-f-]{36}$/)
-  sql(`insert into charwali_profile values ('${id}',${quotes(name)});
-    update spielstaende set spielstand=jsonb_set(spielstand,'{testfeld}','"bleibt"') where id='${id}'`)
+  sql(`insert into charwali_profile values ('${id}',${quotes(name)})`)
+  const markiert = sql(`update spielstaende set spielstand=jsonb_set(spielstand,'{testfeld}','"bleibt"')
+    where id='${id}' returning spielstand->>'testfeld'`)
+  assert.match(markiert, /^bleibt(?:\nUPDATE 1)?$/, 'Testguthaben muss vor dem Spiel markiert sein.')
   const context = await browser.newContext()
   const page = await context.newPage()
+  page.setDefaultTimeout(20000)
   const realtime = { anzahl: 0 }
   page.on('websocket', (socket) => {
     if (!socket.url().includes('/realtime/v1/')) return

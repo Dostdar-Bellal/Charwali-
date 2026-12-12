@@ -20,7 +20,8 @@ param(
     [Security.SecureString]$DbPasswort,
     [ValidatePattern('^[0-9a-f]{64}$')][string]$ErwartetesGuthaben,
     [ValidatePattern('^[0-9a-f]{64}$')][string]$ErwarteteKonten,
-    [ValidatePattern('^[0-9a-f]{64}$')][string]$ErwarteteProfile
+    [ValidatePattern('^[0-9a-f]{64}$')][string]$ErwarteteProfile,
+    [ValidatePattern('^[0-9a-f]{64}$')][string]$ErwarteterSpielstand
 )
 
 $ErrorActionPreference = 'Stop'
@@ -62,8 +63,8 @@ if (($ErwarteteKonten -or $ErwarteteProfile) -and
 if ($Phase -eq 'Migrieren' -and -not $Isoliert -and -not $ErwartetesGuthaben) {
     throw 'Die Guthabenpruefsumme aus der verifizierten Sicherung ist fuer die Online-Migration erforderlich.'
 }
-if ($Phase -eq 'Update31' -and -not ($ErwartetesGuthaben -and $ErwarteteKonten -and $ErwarteteProfile)) {
-    throw 'Update erfordert alle drei Pruefsummen.'
+if ($Phase -eq 'Update31' -and -not ($ErwartetesGuthaben -and $ErwarteteKonten -and $ErwarteteProfile -and $ErwarteterSpielstand)) {
+    throw 'Update erfordert alle vier Pruefsummen.'
 }
 if (($TlsCa -or $DbPasswort) -and -not $Docker) { throw 'TlsCa und DbPasswort sind nur im Docker-Modus verfuegbar.' }
 $backupPath = $null
@@ -219,11 +220,24 @@ commit;
             if ($update) {
                 $sql.Add(@'
 select pg_advisory_xact_lock(1294483284,0);
-lock table supabase_migrations.schema_migrations, public.spielstaende, public.charwali_profile
+lock table supabase_migrations.schema_migrations,
+  auth.users,
+  public.spielstaende,
+  public.charwali_profile,
+  public.charwali_spiele,
+  public.charwali_tische,
+  public.charwali_sitzplaetze,
+  public.charwali_spieler_karten,
+  public.charwali_ersatzwarteliste,
+  public.charwali_spielabschluesse,
+  public.charwali_gebuehrenbuchungen,
+  public.charwali_trainingsraeume,
+  public.charwali_trainingssitze,
+  public.charwali_trainingsgewinne
   in share row exclusive mode nowait;
 '@)
                 $sql.Add((Read-Sql 'update-31'))
-                $bestand = (Read-Sql 'update-bestand').Replace('GUTHABEN_SHA256',$ErwartetesGuthaben).Replace('KONTEN_SHA256',$ErwarteteKonten).Replace('PROFILE_SHA256',$ErwarteteProfile)
+                $bestand = (Read-Sql 'update-bestand').Replace('SPIEL_SHA256',$ErwarteterSpielstand).Replace('GUTHABEN_SHA256',$ErwartetesGuthaben).Replace('KONTEN_SHA256',$ErwarteteKonten).Replace('PROFILE_SHA256',$ErwarteteProfile)
                 $sql.Add($bestand)
             } else {
             $sql.Add((Read-Sql 'altbestand'))

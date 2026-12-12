@@ -35,12 +35,12 @@ try {
     $vorpruefung = & $skript @ziel -Phase UpdateVorpruefung -NeueSicherung $neu
     if (-not (Test-Path -LiteralPath $neu -PathType Leaf)) { throw 'Neue Sicherung fehlt.' }
     $ziel.Backup = $neu
-    $ausgang = @($vorpruefung | Where-Object { $_ -cmatch '^CHARWALI_AUSGANG [0-9a-f]{64} [0-9a-f]{64} [0-9a-f]{64}$' })
+    $ausgang = @($vorpruefung | Where-Object { $_ -cmatch '^CHARWALI_AUSGANG [0-9a-f]{64} [0-9a-f]{64} [0-9a-f]{64} [0-9a-f]{64}$' })
     if ($ausgang.Count -ne 1) { throw 'Eindeutiger Ausgangsbestand konnte nicht ermittelt werden.' }
     $bestand = $ausgang[0] -split ' '
     Write-Host '31 Originalversionen und neue Sicherung geprueft.'
     & $skript @ziel -WartungsfensterBestaetigt -Phase Update31 `
-        -ErwartetesGuthaben $bestand[1] -ErwarteteKonten $bestand[2] -ErwarteteProfile $bestand[3]
+        -ErwartetesGuthaben $bestand[1] -ErwarteteKonten $bestand[2] -ErwarteteProfile $bestand[3] -ErwarteterSpielstand $bestand[4]
     Write-Host 'Update 31 auf 33 abgeschlossen.'
 } finally {
     $ziel.DbPasswort.Dispose()

@@ -9,3 +9,23 @@ begin
   end if;
 end
 $guard$;
+do $ruhe$
+begin
+  if exists (select from public.charwali_spiele s
+      where s.phase is null or s.phase not in ('bereit','warten','auswertung','vierling','fertig')
+        or coalesce(s.spielstatus->>'topf','0') <> '0'
+        or (s.phase in ('bereit','warten') and
+          (s.spielstatus->>'handId' is not null or coalesce(s.spielstatus->>'einsatzGebucht','false') <> 'false'))
+        or (s.phase in ('auswertung','vierling','fertig') and not exists
+          (select from public.charwali_spielabschluesse a where a.tisch_id=s.tisch_id
+           and a.hand_id::text=s.spielstatus->>'handId'))) then
+    raise exception 'Aktive oder ungeklaerte Spielhand. Update gestoppt.';
+  end if;
+  if exists (select from public.charwali_sitzplaetze where spieler_id is not null)
+    or exists (select from public.charwali_ersatzwarteliste where status='wartet')
+    or exists (select from public.charwali_trainingsraeume where phase not in ('trainingWarten','auswertung','vierling','fertig'))
+    or exists (select from public.charwali_trainingssitze where aktiv and konto_id is not null) then
+    raise exception 'Sitz, Ersatzvermittlung oder Training noch aktiv. Update gestoppt.';
+  end if;
+end
+$ruhe$;

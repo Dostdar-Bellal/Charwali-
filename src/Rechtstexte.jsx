@@ -11,6 +11,22 @@ const betreiber = {
 const betreiberVollstaendig = Object.values(betreiber).every(Boolean) &&
   /^[^\s@?&#]+@[^\s@?&#]+\.[^\s@?&#]+$/.test(betreiber.email)
 
+export function KontoKontakt({ sprache = 'de' }) {
+  const englisch = sprache === 'en'
+  const anliegen = englisch
+    ? ['Request account restoration', 'Appeal a suspension', 'Request data erasure']
+    : ['Wiederherstellung beantragen', 'Einspruch gegen eine Sperre', 'Datenlöschung beantragen']
+  return <details>
+    <summary>{englisch ? 'Account support' : 'Kontohilfe'}</summary>
+    <p>{englisch
+      ? 'Contact the operator by email within 30 days of voluntary deactivation to request restoration. Never send passwords or login codes.'
+      : 'Nach freiwilliger Deaktivierung kannst du innerhalb von 30 Tagen die Wiederherstellung per E-Mail beim Betreiber beantragen. Sende keine Passwörter oder Anmeldecodes.'}</p>
+    {betreiberVollstaendig ? <ul>{anliegen.map(text => <li key={text}>
+      <a href={`mailto:${encodeURIComponent(betreiber.email).replace('%40', '@')}?subject=${encodeURIComponent('CHARWALI – ' + text)}`}>{text}</a>
+    </li>)}</ul> : <a href={rechtslink('impressum', sprache)}>{rechtstexte[sprache].impressum.titel}</a>}
+  </details>
+}
+
 export function RechtLinks({ sprache = 'de', bezeichnung }) {
   const dokumente = rechtstexte[sprache]
   return <nav className="recht-links" aria-label={bezeichnung ?? (sprache === 'en' ? 'Legal information' : 'Rechtliche Informationen')}>
@@ -34,6 +50,7 @@ export default function Rechtsseite({ seite, sprache }) {
         <a href={rechtslink(seite, 'de')} lang="de" hrefLang="de" aria-current={!englisch ? 'page' : undefined}>Deutsch</a>
         <a href={rechtslink(seite, 'en')} lang="en" hrefLang="en" aria-current={englisch ? 'page' : undefined}>English</a>
       </nav>
+      {seite === 'nutzungsbedingungen' && <KontoKontakt sprache={sprache} />}
       {dokument.abschnitte.map(([titel, text], index) => <section key={titel}>
         <h3>{titel}</h3>
         <p>{text}</p>

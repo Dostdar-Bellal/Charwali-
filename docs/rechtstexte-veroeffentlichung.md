@@ -32,15 +32,15 @@ Der Betreiber hat am 9. Dezember 2026 bestätigt, dass die Production-URL auf Ch
 - Verwarnung, vorübergehende oder dauerhafte Sperre je nach Schwere des Verstoßes. Einspruch per E-Mail. Guthaben bleiben während einer Sperre erhalten. Datenschutzanfragen, Löschanfragen und Beschwerden bearbeitet der Betreiber persönlich.
 - Der lokale Namenshinweis bleibt bis zur nächsten erfolgreichen Anmeldung mit einem anderen Namen oder zum manuellen Löschen im Browser gespeichert. Die zulässige Ausgestaltung bleibt Teil der Datenschutzprüfung.
 - Bezahlte Lobby-Werbeflächen und freiwillige Werbevideos mit Token-Belohnung bleiben zum Start deaktiviert. Die Funktionen bleiben für später technisch erhalten. Während einer laufenden Partie ist keine störende Werbung vorgesehen.
-- Die endgültigen deutschen und englischen Fassungen werden anwaltlich überprüft.
+- Der Betreiber prüft die endgültigen deutschen und englischen Fassungen selbst und gibt sie ausdrücklich frei.
 
 ## Noch zu klären
 
-1. **Impressum.** Anwaltlich prüfen, ob E-Mail als vorgesehener Kontakt genügt, ob ein weiterer direkter Kontaktweg nötig ist und welche sonstigen Anbieterpflichten auf den konkreten Betrieb zutreffen.
+1. **Impressum.** Als Betreiber prüfen, ob E-Mail als vorgesehener Kontakt genügt, ob ein weiterer direkter Kontaktweg nötig ist und welche sonstigen Anbieterpflichten auf den konkreten Betrieb zutreffen.
 2. **Dienstleister und Datenflüsse.** Vertragspartner, Regionen, Auth-Mailanbieter, Auftragsverarbeitungsverträge, Unterauftragnehmer und Übermittlungsgarantien anhand der tatsächlichen Konfiguration bestätigen. Der Status von Vercel Analytics und Speed Insights wurde noch nicht vollständig mitgeteilt.
 3. **Aufbewahrung und Löschung.** Fristen oder Kriterien für Konten, Profile, Spiel- und Gebührenprotokolle, technische Logs und Sicherungen festlegen. Festlegen, wann die 30 Tage beginnen, wie Wiederherstellung und Identitätsprüfung ablaufen, was nach Ablauf mit Konto und Token geschieht und wie gesetzliche Löschansprüche vorrangig bearbeitet werden.
 4. **Technische Abnahme.** Vor Veröffentlichung nachweisen, wie öffentliche Registrierung, Altersvoraussetzung, Deaktivierung, Wiederherstellung, Sperre und Einspruch organisatorisch und technisch umgesetzt werden. Die Entwurfstexte allein ändern weder die Auth-Einstellungen noch den Spielbetrieb.
-5. **Anwaltliche Freigabe.** Beide Fassungen einschließlich des lokalen Namenshinweises, der Datenaufbewahrung und des Moderationsverfahrens gemeinsam prüfen und die freigegebenen Fassungen festhalten.
+5. **Freigabe durch den Betreiber.** Beide Fassungen einschließlich des lokalen Namenshinweises, der Datenaufbewahrung und des Moderationsverfahrens gemeinsam prüfen und die freigegebenen Fassungen festhalten.
 
 ## Offene Freigabepunkte
 

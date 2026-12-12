@@ -5,7 +5,7 @@ import './App.css'
 import kartentonUrl from './assets/spielkarte.mp3'
 import Installation from './Installation.jsx'
 import { PasswortVergessen } from './PasswortWiederherstellung.jsx'
-import { RechtLinks } from './Rechtstexte.jsx'
+import { KontoKontakt, RechtLinks } from './Rechtstexte.jsx'
 import { nutzungsbedingungenVersion, rechtslink } from './rechtstexte.js'
 import LobbyExtras from './LobbyExtras.jsx'
 import Tischkommunikation from './Tischkommunikation.jsx'
@@ -1579,6 +1579,7 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
             {registrierungOffen ? 'Registrieren' : 'Anmelden'}
           </button>
         </form>
+        {!registrierungOffen && <KontoKontakt />}
         {!registrierungOffen && <PasswortVergessen anmeldeEmail={email} />}
         <button type="button" disabled={authLaden} onClick={() => {
           setAnmeldeName(registrierungOffen ? letzterSpieler?.name ?? '' : '')
@@ -1640,6 +1641,7 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
         }}>Profil bearbeiten</button>
       )
     )}
+    <KontoKontakt />
     <div className="lobby-profilfoto" style={{ textAlign: 'center', margin: '15px 0' }}>
       <Profilbild key={eigenesProfilfoto} foto={eigenesProfilfoto} eigenes />
       <button type="button" disabled={beschaeftigt || profil?.id !== benutzerId} onClick={() => fotoDatei.current?.click()}>

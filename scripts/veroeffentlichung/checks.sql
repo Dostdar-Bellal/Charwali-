@@ -1,4 +1,4 @@
--- Aufgerufen erst nach atomarer Installation der 31 bekannten Migrationen.
+-- Aufgerufen erst nach atomarer Installation der 33 bekannten Migrationen.
 do $$
 begin
   if current_setting('wal_level') <> 'logical'
@@ -22,9 +22,9 @@ begin
             or a.attname not in ('bereit','zuletzt_aktiv'))))
   ) or (select count(*) from pg_proc p join pg_namespace n on n.oid=p.pronamespace
     where n.nspname='public' and p.proname like 'charwali\_%'
-      and has_function_privilege('authenticated',p.oid,'execute')) <> 29
+      and has_function_privilege('authenticated',p.oid,'execute')) <> 34
     or exists (select from pg_proc p join pg_namespace n on n.oid=p.pronamespace
-      where n.nspname='public' and p.proname like 'charwali\_%' and has_function_privilege('anon',p.oid,'execute'))
+      where n.nspname='public' and p.proname like 'charwali\_%' and p.oid <> 'public.charwali_konto_api_pruefen()'::regprocedure and has_function_privilege('anon',p.oid,'execute'))
     or has_any_column_privilege('anon','public.spielstaende','select')
     or not has_column_privilege('authenticated','public.spielstaende','spielstand','select')
     or not has_table_privilege('authenticated','public.charwali_spiele','select')
@@ -41,4 +41,16 @@ begin
       and command='select public.charwali_kommunikation_bereinigen()' and database=current_database() and username=current_user)
     or (select count(*) from cron.job where jobname like 'charwali-%') <> 3
   then raise exception 'Unerwartete pg_cron-Aufgabe, Rolle, Zieldatenbank oder Zeitplan.'; end if;
+end $$;
+
+do $$
+begin
+  if charwali_konto.aktuelle_bedingungen() is distinct from '2026-12-13-v2'
+    or not has_function_privilege('anon','public.charwali_konto_api_pruefen()','execute')
+    or exists (select from unnest(array['public.charwali_konto_status()',
+      'public.charwali_konto_bestaetigen(text,boolean,boolean)','public.charwali_konto_deaktivieren()',
+      'public.charwali_konto_wiederherstellen()','public.charwali_konto_api_pruefen()']) as t(fn)
+      where not has_function_privilege('authenticated',fn,'execute'))
+    or (select count(*) from pg_policy where polname='charwali_konto_aktiv' and not polpermissive) <> 6
+  then raise exception 'Kontozugang oder v2 fehlt'; end if;
 end $$;

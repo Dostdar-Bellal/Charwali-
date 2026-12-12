@@ -1,6 +1,6 @@
 # CHARWALI · Geschützter Online-Rollout
 
-Ausgangsstand ist `6773873a755abadcb546f8ccfbc94a4d7b50e0b4` mit einem Online-Altbestand ohne versionierte Migrationen. Erwartet werden sechs Guthabenzeilen, 470 Token und die fünf technischen Tische 1 bis 5. Der Ablauf ist für diesen Ausgangsstand ausgelegt. Er verwendet die 31 unveränderten Migrationen und führt kein Deployment aus.
+Voraussetzung ist ein Online-Altbestand ohne versionierte Migrationen. Erwartet werden sechs Guthabenzeilen, 470 Token und die fünf technischen Tische 1 bis 5. Der Ablauf ist für diesen Ausgangsstand ausgelegt. Er verwendet die 33 per SHA-256 geprüften Migrationen und führt kein Deployment aus.
 
 Für Windows PowerShell ohne lokal installierte PostgreSQL-Werkzeuge siehe [Docker-Wiederherstellung und lesende Online-Prüfung](charwali-windows-rollout.md). Die Phasen unten unterstützen zusätzlich `-Docker` mit einem PostgreSQL-Client im Container. In diesem Modus wird das Passwort verdeckt abgefragt, TLS verwendet das vorhandene CA-Bundle des Images oder den vertrauenswürdigen Zertifikatsspeicher des Hosts. Mit `-TlsCa` lässt sich ein vertrauenswürdiges projektspezifisches Bundle angeben.
 
@@ -16,7 +16,7 @@ Der Befehl verwendet den bestätigten Session-Pooler und das offizielle `prod-ca
 
 1. Im Dashboard die ausgeschaltete Data API und öffentliche Registrierung kontrollieren. Bestehende Anwendungszugänge und externe Schreiber für die Wartung pausieren. Die App darf während der Abnahme keine Anmeldungen oder Spiele ausführen. Die Plattform-Schalter sind aus der PostgreSQL-Sitzung nicht verifizierbar. Der Ablauf verlangt dafür die lokale Bestätigung `WARTUNG`.
 2. Der Ablauf ermittelt vollständige Fingerabdrücke von Guthaben, Konten und Profilen in einer lesenden Transaktion. Er erwartet sechs Guthabenzeilen, 470 Token, fünf ursprüngliche Tische und ein leeres Migrationsledger. Er prüft auf aktive oder ungeklärte gebuchte Hände und die Voraussetzungen für pg_cron und Realtime.
-3. Der Ablauf richtet pg_cron ein und vergleicht den aktuellen Datenbestand zu Beginn der atomaren Installation mit der lesenden Vorprüfung. Die 31 unveränderten Migrationen werden nur festgeschrieben, wenn der Datenbestand und die Berechtigungen den Schutzprüfungen entsprechen.
+3. Der Ablauf richtet pg_cron ein und vergleicht den aktuellen Datenbestand zu Beginn der atomaren Installation mit der lesenden Vorprüfung. Die 33 per SHA-256 geprüften Migrationen werden nur festgeschrieben, wenn der Datenbestand und die Berechtigungen den Schutzprüfungen entsprechen.
 4. Nach der lesenden Prüfung der historischen Tischblockade übergibt der Ablauf die Prüfsumme automatisch. Die Freigabe prüft die archivfähige Signatur und die Prüfsumme unter Sperre erneut. Jede Abweichung stoppt den Ablauf. Anschließend aktiviert er die Hintergrunddienste, wartet auf erfolgreiche Läufe und vergleicht Konten, Profile und Guthaben erneut.
 5. Die geschützte Vorschau gemäß den unten stehenden Schritten separat abnehmen. Der Wartungsbefehl schaltet weder Registrierung noch Data API frei und löst kein Deployment aus.
 
@@ -76,7 +76,7 @@ $guthaben = (Read-Host 'Guthabenpruefsumme aus dem erfolgreichen Sicherungsabgle
 & $skript @ziel          -Phase TischPruefen
 ```
 
-Die Migrationen laufen als eine einzige Transaktion. Dateiliste, Reihenfolge und SHA-256-Prüfsummen werden vor dem ersten SQL-Schreibzugriff der Migrationsphase geprüft. Der Lauf setzt beim ersten SQL-Fehler aus. Die 31 Einträge in `supabase_migrations.schema_migrations`, der vollständige Vergleich von Guthaben, Konten und bisherigen Profilfeldern, die Realtime-Publikation und die pausierten Jobs werden gemeinsam festgeschrieben. Wenn bereits versionierte Einträge existieren, stoppt der Erstinstallationslauf. Er darf nach einer erfolgreichen Installation nicht erneut ausgeführt werden. Bei einem Verbindungsabbruch während des Commits zuerst `Pruefen` ausführen und die Einträge prüfen.
+Die Migrationen laufen als eine einzige Transaktion. Dateiliste, Reihenfolge und SHA-256-Prüfsummen werden vor dem ersten SQL-Schreibzugriff der Migrationsphase geprüft. Der Lauf setzt beim ersten SQL-Fehler aus. Die 33 Einträge in `supabase_migrations.schema_migrations`, der vollständige Vergleich von Guthaben, Konten und bisherigen Profilfeldern, die Realtime-Publikation und die pausierten Jobs werden gemeinsam festgeschrieben. Wenn bereits versionierte Einträge existieren, stoppt der Erstinstallationslauf. Er darf nach einer erfolgreichen Installation nicht erneut ausgeführt werden. Bei einem Verbindungsabbruch während des Commits zuerst `Pruefen` ausführen und die Einträge prüfen.
 
 `TischPruefen` liefert die Prüfsumme des konkreten Online-Zustands. Prüfen, ob die beiden technischen Tische und die vier historischen Spieler dem erwarteten Altbestand entsprechen. Die Prüfsumme der lokalen Kopie ist hierfür nicht geeignet. Bei einem abweichenden Zustand bleibt die API geschlossen und es erfolgt keine Freigabe. Mit bestätigtem Befund:
 
@@ -99,3 +99,11 @@ Nach der Freigabe enthält das Archiv die alten Zustände und den Befund zu unge
 ## Anhalten und Rückfall
 
 Bei einem Fehler im Wartungsfenster Data API geschlossen lassen und keine späteren Schritte ausführen. `-Phase WorkerStop -WartungsfensterBestaetigt` pausiert die drei geprüften Jobs. Bereits gestartete Läufe einzeln im Dashboard auslaufen lassen und erst danach Diagnose oder Datenabgleich durchführen. Eine fehlgeschlagene atomare Migration setzt keine manuelle Rückmigration voraus. Nach erfolgreichem Commit zuerst auf einer isolierten Kopie prüfen, welche Daten sich seit dem Commit verändert haben. Eine vorhandene Sicherung erst nach eigener Freigabe und Klärung zwischenzeitlicher Buchungen zurückspielen. Eine betroffene Preview kann unabhängig davon gesperrt oder zurückgenommen werden.
+
+## Ergänzung für 2026-12-13-v2
+
+Nur nach ausdrücklicher Freigabe im Wartungsfenster starten. Das Windows-Skript Start-CharwaliOnlineWartung.ps1 setzt das bisherige geprüfte Archiv voraus. Es erzeugt vor Cron und Migration ein weiteres pg_dump-Archiv charwali-v2-<UUID>.dump im gleichen geschützten Verzeichnis. Speicherplatz auf dem Host und im Docker-tmpfs einplanen. Der Client muss die Datenbank vollständig lesen können. pg_restore liest das Archiv vollständig, SHA-256 vergleicht die Kopie. Bei Fehler abbrechen und die alte Sicherung behalten. Ein Datenbankdump enthält keine externen Storage-Objekte, globalen Rollen oder Dashboard-Einstellungen. Bei Wiederherstellung den ursprünglichen PostgREST-Hook berücksichtigen.
+
+Der Erstlauf installiert die Kontomigration 202612110001 und anschließend 202612120001 innerhalb derselben Transaktion. Bei bereits befülltem Migrationsledger bleibt der Erstlauf gesperrt. Auf einem System mit den ersten 32 Migrationen ist nur die neue 33. Migration erforderlich. Frühere Nachweise bleiben v1 zugeordnet. Vor Wiederöffnung muss das Frontend v2 verwenden.
+
+Lokale Prüfung mit PostgreSQL in Memory über @electric-sql/pglite 0.6.3 und den Konto-Testfixtures in tests/veroeffentlichung/konto-v2.mjs. Die Browserprüfungen rechtstexte.mjs und konto-browser.mjs verwenden playwright-core und Chromium mit lokalem Vite-Build auf 127.0.0.1:4173, Test-API 127.0.0.1:54321 und simulierten Antworten. Keine produktiven Zugangsdaten verwenden.

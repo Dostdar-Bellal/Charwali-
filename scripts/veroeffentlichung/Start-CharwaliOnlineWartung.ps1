@@ -31,7 +31,10 @@ $ziel = @{
 }
 $skript = Join-Path $PSScriptRoot 'Start-CharwaliRollout.ps1'
 try {
-    $vorpruefung = & $skript @ziel -Phase RolloutVorpruefung
+    $neu = Join-Path (Split-Path -Parent (Resolve-Path -LiteralPath $Backup).Path) ('charwali-v2-' + [Guid]::NewGuid().ToString('N') + '.dump')
+    $vorpruefung = & $skript @ziel -Phase RolloutVorpruefung -NeueSicherung $neu
+    if (-not (Test-Path -LiteralPath $neu -PathType Leaf)) { throw 'Neue Sicherung fehlt.' }
+    $ziel.Backup = $neu
     $ausgang = @($vorpruefung | Where-Object { $_ -cmatch '^CHARWALI_AUSGANG [0-9a-f]{64} [0-9a-f]{64} [0-9a-f]{64}$' })
     if ($ausgang.Count -ne 1) { throw 'Eindeutiger Ausgangsbestand konnte nicht ermittelt werden.' }
     $bestand = $ausgang[0] -split ' '

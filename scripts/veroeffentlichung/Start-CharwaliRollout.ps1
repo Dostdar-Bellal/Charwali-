@@ -10,6 +10,7 @@ param(
     [switch]$Isoliert,
     [switch]$WartungsfensterBestaetigt,
     [string]$Backup,
+    [string]$NeueSicherung,
     [ValidatePattern('^[0-9a-f]{64}$')][string]$Freigabe,
     [ValidateRange(0,600)][int]$WarteSekunden = 90,
     [switch]$Docker,
@@ -160,6 +161,21 @@ try {
     switch ($Phase) {
         'RolloutVorpruefung' {
             Invoke-Db (Read-Sql 'vorpruefung')
+            if ($NeueSicherung) {
+                if ($Isoliert -or -not $Docker -or (Test-Path -LiteralPath $NeueSicherung)) {
+                    throw 'Neues, freies Sicherungsziel und Online-Docker-Client erforderlich.'
+                }
+                $dump = $dockerPsql[0..($dockerPsql.Length-2)] + @('pg_dump','-Fc','-w',
+                    '-h',$DbHost,'-p',"$DbPort",'-U',$DbUser,'-d',$Datenbank,'-f','/tmp/v2.dump')
+                Invoke-RolloutDocker -Argumente $dump
+                Invoke-RolloutDocker -Argumente @('exec',$dockerClient,'pg_restore','-f','/dev/null','/tmp/v2.dump')
+                $hash = (Invoke-RolloutDocker -Argumente @('exec',$dockerClient,'sha256sum','/tmp/v2.dump')) -split ' '
+                Invoke-RolloutDocker -Argumente @('cp',"${dockerClient}:/tmp/v2.dump",$NeueSicherung)
+                if ((Get-FileHash -LiteralPath $NeueSicherung -Algorithm SHA256).Hash -ne $hash[0]) {
+                    throw 'Sicherung stimmt nach Kopie nicht ueberein.'
+                }
+                Write-Host "Neue Sicherung: $NeueSicherung SHA256 $($hash[0])"
+            }
         }
         'Pruefen' {
             $pruefung = Read-Sql 'bestand-pruefen'
@@ -192,7 +208,7 @@ commit;
             $directory = Join-Path $root 'supabase/migrations'
             $files = @(Get-ChildItem -LiteralPath $directory -Filter '*.sql' -File | Sort-Object Name)
             $manifest = @(Get-Content -LiteralPath (Join-Path $PSScriptRoot 'migrationen.sha256'))
-            if ($files.Count -ne 31 -or $manifest.Count -ne 31) { throw 'Genau 31 bekannte Migrationen erforderlich.' }
+            if ($files.Count -ne 33 -or $manifest.Count -ne 33) { throw 'Genau 33 bekannte Migrationen erforderlich.' }
             $sql = New-Object 'System.Collections.Generic.List[string]'
             $sql.Add("begin;`n$sessionSql")
             $sql.Add((Read-Sql 'altbestand'))
@@ -233,6 +249,8 @@ alter table supabase_migrations.schema_migrations
                         throw "Migration fehlt, wurde veraendert oder steht in falscher Reihenfolge: $($file.Name)"
                     }
                     $version = $Matches[1]; $name = $Matches[2]
+                    # The original account migration is already transaction-free.
+                    if ($version -eq '202612110001') { $source = "begin;`n$source`ncommit;" }
                     if ($source -cnotmatch '(?s)\Abegin;\n(.*)\ncommit;\s*\z') {
                         throw "Unerwartete Transaktionsgrenzen: $($file.Name)"
                     }

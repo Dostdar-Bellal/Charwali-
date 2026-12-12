@@ -41,7 +41,7 @@ try {
         new URL(quer(seite, 'de')).pathname + new URL(quer(seite, 'de')).search)
       await navigation.getByRole('link', { name: deutsch, exact: true }).click()
       await page.getByRole('heading', { name: deutsch, exact: true }).waitFor()
-      await page.getByText('Entwurf · rechtliche Freigabe ausstehend').waitFor()
+      await page.getByText('Version ' + nutzungsbedingungenVersion).waitFor()
       assert.equal(await page.locator('html').getAttribute('lang'), 'de')
       assert.equal(await page.getByRole('button', { name: 'Anmelden', exact: true }).count(), 0)
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1))
@@ -49,7 +49,7 @@ try {
       await page.getByRole('heading', { name: englisch, exact: true }).waitFor()
       assert.equal(page.url(), quer(seite, 'en'))
       assert.equal(await page.locator('html').getAttribute('lang'), 'en')
-      await page.getByText('Draft · pending legal approval').waitFor()
+      await page.getByText('Version ' + nutzungsbedingungenVersion).waitFor()
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1))
       if (seite === 'impressum') {
         if (process.env.CHARWALI_TEST_BETREIBER_NICHT_KONFIGURIERT) {

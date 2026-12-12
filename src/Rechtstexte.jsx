@@ -1,4 +1,4 @@
-import { rechtslink, rechtstexte } from './rechtstexte.js'
+import { rechtslink, rechtstexte, nutzungsbedingungenVersion } from './rechtstexte.js'
 import './Rechtstexte.css'
 
 const betreiber = {
@@ -44,7 +44,7 @@ export default function Rechtsseite({ seite, sprache }) {
     <a className="recht-zurueck" href="/">{englisch ? 'Back to CHARWALI' : 'Zurück zu CHARWALI'}</a>
     <RechtLinks sprache={sprache} />
     {dokument ? <article aria-labelledby="recht-titel">
-      <p className="recht-entwurf">{englisch ? 'Draft · pending legal approval' : 'Entwurf · rechtliche Freigabe ausstehend'}</p>
+      <p className="recht-entwurf">Version {nutzungsbedingungenVersion}</p>
       <h2 id="recht-titel">{dokument.titel}</h2>
       <nav className="recht-links" aria-label={englisch ? 'Language' : 'Sprache'}>
         <a href={rechtslink(seite, 'de')} lang="de" hrefLang="de" aria-current={!englisch ? 'page' : undefined}>Deutsch</a>

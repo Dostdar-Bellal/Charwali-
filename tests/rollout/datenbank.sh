@@ -59,7 +59,7 @@ sql -c "delete from public.charwali_profile where spieler_name='Test Ohne Guthab
 abbruch 'Online-Guthabensatz weicht' Migrieren -ErwartetesGuthaben "$(printf '%064d' 0)"
 abbruch 'Konten oder Profile weichen' Migrieren -ErwarteteKonten "$(printf '%064d' 0)" -ErwarteteProfile "$profile_hash"
 rollout Migrieren -ErwartetesGuthaben "$guthaben_hash" -ErwarteteKonten "$konten_hash" -ErwarteteProfile "$profile_hash"
-[[ "$(sql -c "select count(*)=31 from supabase_migrations.schema_migrations")" == t ]]
+[[ "$(sql -c "select count(*)=33 from supabase_migrations.schema_migrations")" == t ]]
 [[ "$(sql -c "select count(*)=3 and bool_and(not active) from cron.job")" == t ]]
 abbruch 'Tischfreigabe fehlt' WorkerStart
 

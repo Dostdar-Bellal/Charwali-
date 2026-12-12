@@ -3,7 +3,8 @@ param(
     [ValidatePattern('^[a-z0-9]{20}$')][string]$OnlineProjekt = 'usgmhzenfqiytukdoruu',
     [ValidatePattern('^aws-[0-9]+-[a-z0-9-]+\.pooler\.supabase\.com$')][string]$SessionPooler = 'aws-1-eu-central-1.pooler.supabase.com',
     [string]$Backup = (Join-Path $env:USERPROFILE 'Charwali-Backup/charwali-online-vor-veroeffentlichung-neu.dump'),
-    [string]$TlsCa = (Join-Path ([Environment]::GetFolderPath('Desktop')) 'prod-ca-2021.crt')
+    [string]$TlsCa = (Join-Path ([Environment]::GetFolderPath('Desktop')) 'prod-ca-2021.crt'),
+    [string]$Freigabe
 )
 
 $ErrorActionPreference = 'Stop'
@@ -17,7 +18,10 @@ foreach ($datei in @($Backup,$TlsCa)) {
 Write-Host "Wartungsziel $OnlineProjekt ueber $SessionPooler auf Port 5432."
 Write-Host 'Im Supabase-Dashboard: Data API und oeffentliche Registrierung aus. Anwendungen und externe Schreiber pausiert.'
 Write-Host 'Bestaetige auch die bereits gepruefte Sicherung und den erfolgreichen frueheren Guthabenabgleich.'
-if ((Read-Host 'Freigabe UPDATE-31-33') -cne 'UPDATE-31-33') { throw 'Wartungsfenster nicht bestaetigt.' }
+if (-not $PSBoundParameters.ContainsKey('Freigabe')) {
+    $Freigabe = Read-Host 'Freigabe UPDATE-31-33'
+}
+if (-not [string]::Equals($Freigabe, 'UPDATE-31-33', [StringComparison]::Ordinal)) { throw 'Wartungsfenster nicht bestaetigt.' }
 
 $ziel = @{
     Docker = $true

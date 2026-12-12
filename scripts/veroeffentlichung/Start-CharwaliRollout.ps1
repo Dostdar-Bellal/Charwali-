@@ -175,10 +175,7 @@ try {
                 Invoke-RolloutDocker -Argumente $dump
                 Invoke-RolloutDocker -Argumente @('exec',$dockerClient,'pg_restore','-f','/dev/null','/tmp/v2.dump')
                 $hash = (Invoke-RolloutDocker -Argumente @('exec',$dockerClient,'sha256sum','/tmp/v2.dump')) -split ' '
-                Invoke-RolloutDocker -Argumente @('cp',"${dockerClient}:/tmp/v2.dump",$NeueSicherung)
-                if ((Get-FileHash -LiteralPath $NeueSicherung -Algorithm SHA256).Hash -ne $hash[0]) {
-                    throw 'Sicherung stimmt nach Kopie nicht ueberein.'
-                }
+                Receive-RolloutBackup -Container $dockerClient -Ziel $NeueSicherung -Hash $hash[0]
                 Write-Host "Neue Sicherung: $NeueSicherung SHA256 $($hash[0])"
             }
         }

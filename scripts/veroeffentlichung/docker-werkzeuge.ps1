@@ -54,3 +54,29 @@ function Send-RolloutFile {
         $prozess.Dispose()
     }
 }
+
+function Receive-RolloutBackup {
+    param([ValidatePattern('^charwali-pgclient-[0-9a-f]{32}$')][string]$Container,
+        [string]$Ziel, [ValidatePattern('^[0-9a-f]{64}$')][string]$Hash)
+    # tmpfs is visible to exec, but Docker's archive endpoint can miss it.
+    $part = "$Ziel.$([Guid]::NewGuid().ToString('N')).partial"
+    $proc = New-Object Diagnostics.Process
+    try {
+        $proc.StartInfo.FileName = $script:rolloutDocker
+        $proc.StartInfo.Arguments = "exec $Container cat /tmp/v2.dump"
+        $proc.StartInfo.UseShellExecute = $false
+        $proc.StartInfo.RedirectStandardOutput = $true
+        $stream = [IO.File]::Open($part,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+        try {
+            if (-not $proc.Start()) { throw 'Docker-Export konnte nicht starten.' }
+            $proc.StandardOutput.BaseStream.CopyTo($stream)
+            $proc.WaitForExit()
+            if ($proc.ExitCode -ne 0 -or $stream.Length -eq 0) { throw 'Docker-Export unvollstaendig.' }
+            $stream.Flush($true)
+        } finally { $stream.Dispose() }
+        if ((Get-FileHash -LiteralPath $part -Algorithm SHA256).Hash -ne $Hash) {
+            throw 'Sicherung stimmt nach Transfer nicht ueberein.'
+        }
+        [IO.File]::Move($part,$Ziel)
+    } finally { $proc.Dispose() }
+}

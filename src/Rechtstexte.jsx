@@ -14,13 +14,13 @@ const betreiberVollstaendig = Object.values(betreiber).every(Boolean) &&
 export function KontoKontakt({ sprache = 'de' }) {
   const englisch = sprache === 'en'
   const anliegen = englisch
-    ? ['Request account restoration', 'Appeal a suspension', 'Request data erasure']
-    : ['Wiederherstellung beantragen', 'Einspruch gegen eine Sperre', 'Datenlöschung beantragen']
+    ? ['Help with account restoration', 'Appeal a suspension', 'Request data erasure']
+    : ['Hilfe zur Wiederherstellung', 'Einspruch gegen eine Sperre', 'Datenlöschung beantragen']
   return <details>
     <summary>{englisch ? 'Account support' : 'Kontohilfe'}</summary>
     <p>{englisch
-      ? 'Contact the operator by email within 30 days of voluntary deactivation to request restoration. Never send passwords or login codes.'
-      : 'Nach freiwilliger Deaktivierung kannst du innerhalb von 30 Tagen die Wiederherstellung per E-Mail beim Betreiber beantragen. Sende keine Passwörter oder Anmeldecodes.'}</p>
+      ? 'Sign in within 30 days of voluntary deactivation to restore your account. For help, contact the operator by email. Never send passwords or login codes.'
+      : 'Melde dich innerhalb von 30 Tagen nach der Deaktivierung an, um dein Konto wiederherzustellen. Bei Problemen hilft der Betreiber per E-Mail. Sende keine Passwörter oder Anmeldecodes.'}</p>
     {betreiberVollstaendig ? <ul>{anliegen.map(text => <li key={text}>
       <a href={`mailto:${encodeURIComponent(betreiber.email).replace('%40', '@')}?subject=${encodeURIComponent('CHARWALI – ' + text)}`}>{text}</a>
     </li>)}</ul> : <a href={rechtslink('impressum', sprache)}>{rechtstexte[sprache].impressum.titel}</a>}

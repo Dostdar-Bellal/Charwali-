@@ -1,3 +1,4 @@
+import KontoZugang from './KontoZugang.jsx'
 import { Passwortfeld } from './Passwortfeld.jsx'
 import { mindestlaenge, passwortfehler } from './passwort.js'
 import { useEffect, useRef, useState } from 'react'
@@ -200,7 +201,11 @@ export default function App() {
   }, [])
 
   // Tischdaten und ausstehende Profilantworten gehören jeweils zu einem Konto.
-  return <Charwali key={benutzer?.id ?? 'gast'} benutzer={benutzer} />
+  if (!benutzer) return <Charwali benutzer={null} />
+  return <KontoZugang key={benutzer.id}>
+    {(deaktivieren, wartet, fehler, aktualisieren) =>
+      <Charwali benutzer={benutzer} konto={{ deaktivieren, wartet, fehler, aktualisieren }} />}
+  </KontoZugang>
 }
 
 const letzterSpielerSchluessel = 'charwali-letzter-spieler'
@@ -215,7 +220,7 @@ function letztenSpielerLesen() {
   return null
 }
 
-function Charwali({ benutzer }) {
+function Charwali({ benutzer, konto }) {
   
   const [sortierteHand, setSortierteHand] = useState([])
   const [packs, setPacks] = useState(leerePacks)
@@ -1037,7 +1042,7 @@ const anmelden = async (event) => {
     }
 
     const { data: profil, error: profilfehler, status } =
-      await profilSpaltenLaden(pruefClient, data.user.id, 'spieler_name')
+      await pruefClient.rpc('charwali_konto_status')
     if (profilfehler || !profil?.spieler_name) {
       setAuthMeldung(lesefehler('Spielerprofil', profilfehler, status))
       return
@@ -1641,6 +1646,10 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
         }}>Profil bearbeiten</button>
       )
     )}
+    {!gewählterTisch && hatSitz === false && !profilEntwurf && konto && <>
+      <button type="button" disabled={beschaeftigt || konto.wartet} onClick={konto.deaktivieren}>Konto deaktivieren</button>
+      {konto.fehler && <p role="alert">{konto.fehler} <button type="button" onClick={konto.aktualisieren}>Kontostatus aktualisieren</button></p>}
+    </>}
     <KontoKontakt />
     <div className="lobby-profilfoto" style={{ textAlign: 'center', margin: '15px 0' }}>
       <Profilbild key={eigenesProfilfoto} foto={eigenesProfilfoto} eigenes />

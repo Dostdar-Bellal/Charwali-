@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('RolloutVorpruefung','Pruefen','CronEinrichten','Migrieren','TischPruefen','TischFreigeben','WorkerStart','WorkerStop','Abnahme')]
+    [ValidateSet('Update31','UpdateVorpruefung','RolloutVorpruefung','Pruefen','CronEinrichten','Migrieren','TischPruefen','TischFreigeben','WorkerStart','WorkerStop','Abnahme')]
     [string]$Phase = 'Pruefen',
     [Parameter(Mandatory)][string]$DbHost,
     [ValidateRange(1,65535)][int]$DbPort = 5432,
@@ -25,7 +25,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
-$readOnly = $Phase -in @('RolloutVorpruefung','Pruefen','TischPruefen','Abnahme')
+$readOnly = $Phase -in @('UpdateVorpruefung','RolloutVorpruefung','Pruefen','TischPruefen','Abnahme')
 foreach ($name in @('PGSERVICE','PGHOSTADDR','PGOPTIONS')) {
     if ([Environment]::GetEnvironmentVariable($name)) { throw "$name darf fuer diesen Lauf nicht gesetzt sein." }
 }
@@ -54,13 +54,16 @@ if (($LokalerDbContainer -and -not ($Docker -and $Isoliert)) -or
     ($Docker -and $Isoliert -and -not $LokalerDbContainer)) {
     throw 'Fuer lokale Docker-Verbindungen ist ein expliziter Datenbankcontainer erforderlich.'
 }
-if ($ErwartetesGuthaben -and $Phase -notin @('Pruefen','Migrieren')) { throw 'Guthabenabgleich nur in Phase Pruefen oder Migrieren.' }
+if ($ErwartetesGuthaben -and $Phase -notin @('Pruefen','Migrieren','Update31')) { throw 'Guthabenabgleich nur in Phase Pruefen oder Migrieren.' }
 if (($ErwarteteKonten -or $ErwarteteProfile) -and
-    ($Phase -ne 'Migrieren' -or -not ($ErwarteteKonten -and $ErwarteteProfile))) {
+    ($Phase -notin @('Migrieren','Update31') -or -not ($ErwarteteKonten -and $ErwarteteProfile))) {
     throw 'Konten- und Profilpruefsumme gemeinsam und nur fuer Migrieren angeben.'
 }
 if ($Phase -eq 'Migrieren' -and -not $Isoliert -and -not $ErwartetesGuthaben) {
     throw 'Die Guthabenpruefsumme aus der verifizierten Sicherung ist fuer die Online-Migration erforderlich.'
+}
+if ($Phase -eq 'Update31' -and -not ($ErwartetesGuthaben -and $ErwarteteKonten -and $ErwarteteProfile)) {
+    throw 'Update erfordert alle drei Pruefsummen.'
 }
 if (($TlsCa -or $DbPasswort) -and -not $Docker) { throw 'TlsCa und DbPasswort sind nur im Docker-Modus verfuegbar.' }
 $backupPath = $null
@@ -159,8 +162,9 @@ try {
         }
     }
     switch ($Phase) {
-        'RolloutVorpruefung' {
-            Invoke-Db (Read-Sql 'vorpruefung')
+        { $_ -in @('RolloutVorpruefung','UpdateVorpruefung') } {
+            if ($Phase -eq 'UpdateVorpruefung') { Invoke-Db (Read-Sql 'update-vorpruefung') }
+            else { Invoke-Db (Read-Sql 'vorpruefung') }
             if ($NeueSicherung) {
                 if ($Isoliert -or -not $Docker -or (Test-Path -LiteralPath $NeueSicherung)) {
                     throw 'Neues, freies Sicherungsziel und Online-Docker-Client erforderlich.'
@@ -204,13 +208,24 @@ end $$;
 commit;
 '@)
         }
-        'Migrieren' {
+        { $_ -in @('Migrieren','Update31') } {
+            $update = $Phase -eq 'Update31'
             $directory = Join-Path $root 'supabase/migrations'
             $files = @(Get-ChildItem -LiteralPath $directory -Filter '*.sql' -File | Sort-Object Name)
             $manifest = @(Get-Content -LiteralPath (Join-Path $PSScriptRoot 'migrationen.sha256'))
             if ($files.Count -ne 33 -or $manifest.Count -ne 33) { throw 'Genau 33 bekannte Migrationen erforderlich.' }
             $sql = New-Object 'System.Collections.Generic.List[string]'
             $sql.Add("begin;`n$sessionSql")
+            if ($update) {
+                $sql.Add(@'
+select pg_advisory_xact_lock(1294483284,0);
+lock table supabase_migrations.schema_migrations, public.spielstaende, public.charwali_profile
+  in share row exclusive mode nowait;
+'@)
+                $sql.Add((Read-Sql 'update-31'))
+                $bestand = (Read-Sql 'update-bestand').Replace('GUTHABEN_SHA256',$ErwartetesGuthaben).Replace('KONTEN_SHA256',$ErwarteteKonten).Replace('PROFILE_SHA256',$ErwarteteProfile)
+                $sql.Add($bestand)
+            } else {
             $sql.Add((Read-Sql 'altbestand'))
             if ($ErwarteteKonten) {
                 $sql.Add(@'
@@ -238,6 +253,7 @@ end $$;
 alter table supabase_migrations.schema_migrations
   add column if not exists name text, add column if not exists statements text[];
 '@)
+            }
             $hasher = [Security.Cryptography.SHA256]::Create()
             try {
                 for ($i = 0; $i -lt $files.Count; $i++) {
@@ -249,6 +265,10 @@ alter table supabase_migrations.schema_migrations
                         throw "Migration fehlt, wurde veraendert oder steht in falscher Reihenfolge: $($file.Name)"
                     }
                     $version = $Matches[1]; $name = $Matches[2]
+                    if ($update) {
+                        if ($i -lt 31) { continue }
+                        if ($version -cne (@('202612110001','202612120001')[$i-31])) { throw 'Falsche Updateversion.' }
+                    }
                     # The original account migration is already transaction-free.
                     if ($version -eq '202612110001') { $source = "begin;`n$source`ncommit;" }
                     if ($source -cnotmatch '(?s)\Abegin;\n(.*)\ncommit;\s*\z') {
@@ -262,8 +282,20 @@ alter table supabase_migrations.schema_migrations
                     $sql.Add("insert into supabase_migrations.schema_migrations(version,name,statements) values ('$version','$name',array[$tag$body$tag]);")
                 }
             } finally { $hasher.Dispose() }
-            $sql.Add((Read-Sql 'nach-migration'))
-            $sql.Add((Read-Sql 'checks'))
+            if ($update) {
+                $sql.Add($bestand)
+                $sql.Add(@'
+do $$
+begin
+  if (select count(*) from supabase_migrations.schema_migrations) <> 33
+    or charwali_konto.aktuelle_bedingungen() is distinct from '2026-12-13-v2'
+  then raise exception 'Update unvollstaendig'; end if;
+end $$;
+'@)
+            } else {
+                $sql.Add((Read-Sql 'nach-migration'))
+                $sql.Add((Read-Sql 'checks'))
+            }
             $sql.Add('commit;')
             Invoke-Db ($sql -join "`n")
         }

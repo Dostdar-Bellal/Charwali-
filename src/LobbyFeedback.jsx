@@ -1,3 +1,4 @@
+import { anzeigename } from './spielerprofil.js'
 import { useEffect, useState } from 'react'
 import { supabase } from './supabaseClient.js'
 import './Kommunikation.css'
@@ -86,7 +87,7 @@ export function FeedbackAdministration() {
           .map((name) => <th key={name} scope="col">{name}</th>)}</tr></thead>
         <tbody>{data.map((n) => <tr key={n.id}>
           <td>{datum.format(Date.parse(n.erstellt_am))}</td>
-          <td><bdi>{n.spieler_name}</bdi></td><td>{kategorien[n.kategorie]}</td><td dir="auto">{n.nachricht}</td>
+          <td><bdi>{anzeigename(n.spieler_name)}</bdi></td><td>{kategorien[n.kategorie]}</td><td dir="auto">{n.nachricht}</td>
           <td><select aria-label={`Bearbeitungsstatus für Rückmeldung ${n.id}`}
             disabled={speichert} value={n.status} onChange={(event) => statusSpeichern(n.id, event.target.value)}>
             {Object.entries(statusnamen).map(([id, name]) => <option key={id} value={id}>{name}</option>)}

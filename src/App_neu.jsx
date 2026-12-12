@@ -1,3 +1,5 @@
+import { Passwortfeld } from './Passwortfeld.jsx'
+import { mindestlaenge, passwortfehler } from './passwort.js'
 import { useEffect, useRef, useState } from 'react'
 import './App.css'
 import kartentonUrl from './assets/spielkarte.mp3'
@@ -14,7 +16,7 @@ import Landesflagge from './Landesflagge.jsx'
 import TrainingAuswahl, { Trainingslimit } from './TrainingAuswahl.jsx'
 import useTraining from './useTraining.js'
 import Tischeinladung, { EinladungEingeben, einladungParameter } from './Tischeinladung.jsx'
-import { laender, nameVergeben, nameVorbereiten, namensfehler } from './spielerprofil.js'
+import { anzeigename, laender, nameVergeben, nameVorbereiten, namensfehler } from './spielerprofil.js'
 import { anmeldePruefClient, supabase } from './supabaseClient.js'
 import { istVierling, sortiereHand, vergleichePacks, werte } from './spielregeln.js'
 
@@ -64,7 +66,7 @@ function gespeicherterTisch(benutzerId, speichern) {
   return null
 }
 function Spielername({ children }) {
-  return <bdi dir="auto" className="spielername">{children}</bdi>
+  return <bdi dir="auto" className="spielername">{anzeigename(children)}</bdi>
 }
 
 function Spielkarte({
@@ -206,7 +208,7 @@ const letzterSpielerSchluessel = 'charwali-letzter-spieler'
 function letztenSpielerLesen() {
   try {
     const eintrag = JSON.parse(window.localStorage.getItem(letzterSpielerSchluessel))
-    if (typeof eintrag?.name === 'string' && Number.isFinite(eintrag.angemeldetAm)) return eintrag
+    if (anzeigename(eintrag?.name, '') && Number.isFinite(eintrag.angemeldetAm)) return eintrag
   } catch {
     // Die Anmeldung funktioniert auch bei gesperrtem Browserspeicher.
   }
@@ -254,7 +256,8 @@ function Charwali({ benutzer }) {
   const sortierEntwurfWarteschlange = useRef(Promise.resolve())
   const [guthaben, setGuthaben] = useState(null)
   const benutzerId = benutzer?.id
-  const registrierterSpielername = profil?.id === benutzerId ? profil?.spieler_name : null
+  const registrierterSpielername = benutzerId && profil?.id === benutzerId
+    ? anzeigename(profil.spieler_name, anzeigename(benutzer.user_metadata?.spieler_name)) : null
   const letzteAnmeldung = benutzer?.last_sign_in_at
   useEffect(() => {
     if (!registrierterSpielername) return
@@ -386,8 +389,8 @@ function Charwali({ benutzer }) {
     ? []
     : [1, 2, 3, 0].map((abstand) => sitze[(eigenerSitz + abstand) % 4])
   const spielerNamen = sitzNamen.map((name, index) => sichtbareSitze[index]?.spieler_name || name)
-  const nameFuer = (id) => onlineSpiel?.spielstatus?.spielerNamen?.[id] ||
-    sitze.find((platz) => platz.spieler_id === id)?.spieler_name || 'Spieler'
+  const nameFuer = (id) => anzeigename(onlineSpiel?.spielstatus?.spielerNamen?.[id] ||
+    sitze.find((platz) => platz.spieler_id === id)?.spieler_name || 'Spieler')
   const kartengeber = onlineSpiel?.kartengeber_id ? nameFuer(onlineSpiel.kartengeber_id) : null
   const istKartengeber = eigenerSitz >= 0 && onlineSpiel?.kartengeber_id === benutzerId
 
@@ -881,6 +884,7 @@ function spielerFotoEntfernen() {
   })
 }
 const [authLaden, setAuthLaden] = useState(false)
+const [volljaehrig, setVolljaehrig] = useState(false)
 const [bedingungenAkzeptiert, setBedingungenAkzeptiert] = useState(false)
 const [guthabenVersion, setGuthabenVersion] = useState(0)
 
@@ -935,6 +939,11 @@ const [guthabenVersion, setGuthabenVersion] = useState(0)
   const zuWenigToken = token != null && Number(token) < gewählterTisch?.einsatz
   const einsatzVerfuegbar = training || (token != null && Number(token) >= gewählterTisch?.einsatz)
 
+function bestaetigungenZuruecksetzen() {
+  setVolljaehrig(false)
+  setBedingungenAkzeptiert(false)
+}
+
 const registrieren = async () => {
   const name = nameVorbereiten(anmeldeName)
   const mail = email.trim()
@@ -942,8 +951,8 @@ const registrieren = async () => {
   setAuthLaden(true)
   setAuthMeldung('')
 
-  if (!bedingungenAkzeptiert) {
-    setAuthMeldung('Bitte bestätige die Nutzungsbedingungen für die Registrierung.')
+  if (!volljaehrig || !bedingungenAkzeptiert) {
+    setAuthMeldung('Bitte bestätige deine Volljährigkeit und die Nutzungsbedingungen.')
     setAuthLaden(false)
     return
   }
@@ -954,7 +963,7 @@ const registrieren = async () => {
     return
   }
 
-  const fehler = namensfehler(name)
+  const fehler = namensfehler(name) || passwortfehler(passwort)
   if (fehler) {
     setAuthMeldung(fehler)
     setAuthLaden(false)
@@ -967,6 +976,8 @@ const registrieren = async () => {
     options: {
       data: {
         spieler_name: name,
+        volljaehrigkeit_bestaetigt: volljaehrig,
+        nutzungsbedingungen_akzeptiert: bedingungenAkzeptiert,
         nutzungsbedingungen_version: nutzungsbedingungenVersion,
       },
     },
@@ -984,7 +995,7 @@ const registrieren = async () => {
     return
   }
 
-  setBedingungenAkzeptiert(false)
+  bestaetigungenZuruecksetzen()
   setAuthMeldung('Registrierung erfolgreich.')
 }
 const anmelden = async (event) => {
@@ -995,6 +1006,11 @@ const anmelden = async (event) => {
   const name = nameVorbereiten(String(formular.get('spielername') ?? ''))
   if (!name || !adresse || !kennwort) {
     setAuthMeldung('Bitte Spielername, E-Mail und Passwort eingeben.')
+    return
+  }
+  const fehler = passwortfehler(kennwort)
+  if (fehler) {
+    setAuthMeldung(fehler)
     return
   }
   setAuthLaden(true)
@@ -1541,20 +1557,25 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
           : anmelden}>
           <input type="text" name="spielername" placeholder="Spielername" aria-label="Spielername"
             className="spielername-eingabe" dir="auto" required
-            value={anmeldeName} onChange={(event) => setAnmeldeName(event.target.value)} />
+            value={anmeldeName} onChange={(event) => { bestaetigungenZuruecksetzen(); setAnmeldeName(event.target.value) }} />
           <input type="email" name="email" placeholder="E-Mail" aria-label="E-Mail"
-            autoComplete="username" required value={email} onChange={(event) => setEmail(event.target.value)} />
-          <input type="password" name="password" placeholder="Passwort" aria-label="Passwort"
+            autoComplete="username" required value={email} onChange={(event) => { bestaetigungenZuruecksetzen(); setEmail(event.target.value) }} />
+          {registrierungOffen && <small>Mindestens {mindestlaenge} Zeichen, maximal 72 UTF-8-Bytes.</small>}
+          <Passwortfeld name="password" placeholder="Passwort" aria-label="Passwort"
             autoComplete={registrierungOffen ? 'new-password' : 'current-password'} required
             value={passwort} onChange={(event) => setPasswort(event.target.value)} />
 
+          {registrierungOffen && <label className="recht-bestaetigung">
+            <input type="checkbox" checked={volljaehrig} onChange={(event) => setVolljaehrig(event.target.checked)} />
+            <span>Ich bestätige, dass ich mindestens 18 Jahre alt bin.</span>
+          </label>}
           {registrierungOffen && (
             <label className="recht-bestaetigung">
               <input type="checkbox" checked={bedingungenAkzeptiert} onChange={(event) => setBedingungenAkzeptiert(event.target.checked)} />
-              <span>Ich akzeptiere die <a href={rechtslink('nutzungsbedingungen')} target="_blank" rel="noopener noreferrer">Nutzungsbedingungen</a> (Entwurf).</span>
+              <span>Ich akzeptiere die <a href={rechtslink('nutzungsbedingungen')} target="_blank" rel="noopener noreferrer">Nutzungsbedingungen</a> (Version {nutzungsbedingungenVersion}).</span>
             </label>
           )}
-          <button type="submit" disabled={authLaden || (registrierungOffen && !bedingungenAkzeptiert)}>
+          <button type="submit" disabled={authLaden || (registrierungOffen && (!volljaehrig || !bedingungenAkzeptiert))}>
             {registrierungOffen ? 'Registrieren' : 'Anmelden'}
           </button>
         </form>
@@ -1563,7 +1584,7 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
           setAnmeldeName(registrierungOffen ? letzterSpieler?.name ?? '' : '')
           setRegistrierungOffen(!registrierungOffen)
           setPasswort('')
-          setBedingungenAkzeptiert(false)
+          bestaetigungenZuruecksetzen()
           setAuthMeldung('')
         }}>{registrierungOffen ? 'Zur Anmeldung' : 'Konto erstellen'}</button>
         <RechtLinks bezeichnung="Rechtliche Informationen zur Anmeldung" />
@@ -1615,7 +1636,7 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
       ) : (
         <button type="button" disabled={beschaeftigt} onClick={() => {
           setProfilFehler('')
-          setProfilEntwurf(profil)
+          setProfilEntwurf({ ...profil, spieler_name: anzeigename(profil.spieler_name, '') })
         }}>Profil bearbeiten</button>
       )
     )}

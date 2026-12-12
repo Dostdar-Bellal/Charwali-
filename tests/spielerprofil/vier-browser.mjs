@@ -91,6 +91,7 @@ testlauf: try {
     assert.equal(await eingabe.evaluate((el) => getComputedStyle(el).direction), datenSatz.original === datenSatz.name ? datenSatz.dir : 'ltr')
     await page.getByPlaceholder('E-Mail').fill(email)
     await page.getByPlaceholder('Passwort').fill(pw)
+    await page.getByRole('checkbox', { name: /mindestens 18/ }).check()
     await page.getByRole('checkbox', { name: /Ich akzeptiere die Nutzungsbedingungen/ }).check()
     await klick(page, 'Registrieren')
     await button(page, 'Profil bearbeiten').waitFor()

@@ -73,6 +73,7 @@ try {
     assert.ok(await registrieren.isDisabled())
     assert.equal(await page.getByRole('button', { name: 'Zur Anmeldung', exact: true }).isEnabled(), true)
     assert.equal(registrierungen.length, 0)
+    await page.getByRole('checkbox', { name: /mindestens 18/ }).check()
     await bestaetigen.check()
     assert.ok(await registrieren.isEnabled())
     await bestaetigen.uncheck()

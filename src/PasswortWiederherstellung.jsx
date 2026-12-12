@@ -1,3 +1,5 @@
+import { Passwortfeld } from './Passwortfeld.jsx'
+import { mindestlaenge, passwortfehler } from './passwort.js'
 import { useRef, useState } from 'react'
 import { passwortWiederherstellungsPfad, wiederherstellungsClient } from './supabaseClient.js'
 import './PasswortWiederherstellung.css'
@@ -62,12 +64,9 @@ export function NeuesPasswort({ tokenHash }) {
   async function speichern(event) {
     event.preventDefault()
     if (zustand !== 'bereit') return
-    if (Array.from(passwort).length < 12) {
-      setMeldung('Wähle ein Passwort mit mindestens 12 Zeichen.')
-      return
-    }
-    if (new TextEncoder().encode(passwort).length > 72) {
-      setMeldung('Dieses Passwort ist zu lang. Kürze es ein wenig, besonders bei Umlauten oder Emojis.')
+    const fehler = passwortfehler(passwort)
+    if (fehler) {
+      setMeldung(fehler)
       return
     }
     if (passwort !== bestaetigung) {
@@ -126,11 +125,12 @@ export function NeuesPasswort({ tokenHash }) {
       {zustand === 'ungueltig' && <p role="alert">{linkFehler}</p>}
       {zustand === 'fertig' && <p role="status">Dein Passwort wurde geändert. Du kannst dich jetzt mit dem neuen Passwort anmelden.</p>}
       {(zustand === 'bereit' || zustand === 'speichert') && <form noValidate onSubmit={speichern}>
+        <small>Mindestens {mindestlaenge} Zeichen, maximal 72 UTF-8-Bytes.</small>
         <label htmlFor="neues-passwort">Neues Passwort</label>
-        <input id="neues-passwort" type="password" autoComplete="new-password" required
+        <Passwortfeld id="neues-passwort" bezeichnung="Neues Passwort" autoComplete="new-password" required
           value={passwort} onChange={(event) => setPasswort(event.target.value)} />
         <label htmlFor="passwort-bestaetigen">Neues Passwort bestätigen</label>
-        <input id="passwort-bestaetigen" type="password" autoComplete="new-password" required
+        <Passwortfeld id="passwort-bestaetigen" bezeichnung="Passwortwiederholung" autoComplete="new-password" required
           value={bestaetigung} onChange={(event) => setBestaetigung(event.target.value)} />
         <button type="submit" disabled={zustand === 'speichert'}>
           {zustand === 'speichert' ? 'Wird gespeichert …' : 'Passwort speichern'}

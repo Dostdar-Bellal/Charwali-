@@ -133,7 +133,7 @@ try {
   const mobil = await seite({ width: 320, height: 568 })
   await linkOeffnen(mobil, link)
   await fuellen(mobil, 'kurz')
-  await mobil.getByRole('alert').getByText(/mindestens 12 Zeichen/).waitFor()
+  await mobil.getByRole('alert').getByText(/mindestens 8 Zeichen/).waitFor()
   await fuellen(mobil, neueVersion, neueVersion + 'x')
   await mobil.getByRole('alert').getByText(/stimmen nicht überein/).waitFor()
   await fuellen(mobil, neueVersion)

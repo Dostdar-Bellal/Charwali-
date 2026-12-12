@@ -18,6 +18,7 @@ export function namensfehler(name) {
   // Die Zeichenklasse benennt absichtlich einzelne Variantenzeichen.
   // eslint-disable-next-line no-misleading-character-class
   const varianten = /[\u180b-\u180d\u180f\ufe00-\ufe0f\u{e0100}-\u{e01ef}]/gu
+  if (name.includes('@')) return 'Bitte wähle einen Spielernamen ohne @.'
   const sichtbar = name.replace(varianten, '')
   if (!/[\p{L}\p{N}\p{P}\p{S}]/u.test(sichtbar)) return 'Bitte einen sichtbaren Spielernamen eingeben.'
   if (/[\p{Cc}\p{Zl}\p{Zp}]/u.test(name) ||
@@ -31,3 +32,8 @@ export function namensfehler(name) {
 }
 
 export const nameVergeben = 'Dieser Spielername ist bereits vergeben. Bitte wähle einen anderen.'
+
+export function anzeigename(wert, ersatz = 'Spieler') {
+  const name = typeof wert === 'string' ? wert.trim() : ''
+  return name && !name.includes('@') ? name : ersatz
+}

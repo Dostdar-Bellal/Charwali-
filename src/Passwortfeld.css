@@ -1,0 +1,10 @@
+.passwortfeld { display:inline-grid; position:relative; min-width:0; max-width:100%; vertical-align:middle }
+form .passwortfeld input { box-sizing:border-box; width:100%; min-width:0; min-height:44px; margin:0; padding-right:48px }
+.passwortfeld input::-ms-reveal { display:none }
+form .passwortfeld button.passwortauge {
+  position:absolute; top:50%; right:2px; transform:translateY(-50%);
+  display:grid; place-items:center; width:40px; min-width:0; height:40px;
+  margin:0; padding:0; border:0; border-radius:6px; cursor:pointer;
+  background:#e5f3ed; color:#11483c;
+}
+.passwortfeld .passwortauge:focus-visible { outline:3px solid #1973cf }

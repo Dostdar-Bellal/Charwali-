@@ -1,3 +1,4 @@
+import { anzeigename } from './spielerprofil.js'
 import { useState } from 'react'
 import Landesflagge from './Landesflagge.jsx'
 import { supabase } from './supabaseClient.js'
@@ -66,7 +67,7 @@ export default function Tischkommunikation({ tischId, benutzerId, sitze, chat, t
         {chat.offen && <>
           <ul className="kommunikation-verlauf" aria-label="Nachrichten">
             {chat.nachrichten.map((n) => <li key={n.id}>
-              <bdi>{n.spieler_name}</bdi> <Landesflagge code={n.land_code} />
+              <bdi>{anzeigename(n.spieler_name)}</bdi> <Landesflagge code={n.land_code} />
               {n.art === 'smiley' ? <p className="tischchat-smiley"><span>Smiley</span> {n.nachricht}</p>
                 : <p dir="auto">{n.nachricht}</p>}
               {n.spieler_id !== benutzerId && (melden === n.id
@@ -87,7 +88,7 @@ export default function Tischkommunikation({ tischId, benutzerId, sitze, chat, t
         <div className="kommunikation-aktionen">
           {sitze.filter((s) => s.spieler_id && s.spieler_id !== benutzerId).map((s) =>
             <button key={s.spieler_id} type="button" onClick={() => chat.stummschalten(s.spieler_id)}>
-              <bdi>{s.spieler_name}</bdi> {chat.stummeSpieler.includes(s.spieler_id) ? 'wieder anzeigen' : 'stummschalten'}
+              <bdi>{anzeigename(s.spieler_name)}</bdi> {chat.stummeSpieler.includes(s.spieler_id) ? 'wieder anzeigen' : 'stummschalten'}
             </button>
           )}
         </div>

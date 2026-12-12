@@ -2,7 +2,7 @@ export function rechtslink(seite, sprache = 'de') {
   return `/?recht=${seite}&lang=${sprache}`
 }
 
-export const nutzungsbedingungenVersion = '2026-12-06-entwurf-1'
+export const nutzungsbedingungenVersion = '2026-12-13-v1'
 
 export const rechtstexte = {
   de: {

@@ -1565,6 +1565,7 @@ css
 .pack-ziel select { min-height: 44px; }
 .pwa-installation { margin: 16px auto; max-width: 38rem; }
 .pwa-installation p { margin-top: 8px; }
+.charwali .anmeldung > h2, .pwa-installation p { color: #fff4cc; }
 
 @media (max-width: 700px), (max-height: 530px) and (hover: none) {
   .tisch.neuer-tisch {

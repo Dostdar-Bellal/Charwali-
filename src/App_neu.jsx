@@ -218,8 +218,6 @@ function Charwali({ benutzer, konto, merkWunsch }) {
   const [beschaeftigt, setBeschaeftigt] = useState(false)
   const laufendeAktion = useRef(false)
   const aktualisieren = useRef(() => {})
-  const [email, setEmail] = useState('')
-  const [passwort, setPasswort] = useState('')
   const [registrierungOffen, setRegistrierungOffen] = useState(false)
   const [letzterSpieler] = useState(letztenSpielerLesen)
   const [anmeldeName, setAnmeldeName] = useState(letzterSpieler?.name ?? '')
@@ -882,9 +880,14 @@ function bestaetigungenZuruecksetzen() {
   setBedingungenAkzeptiert(false)
 }
 
-const registrieren = async () => {
-  const name = nameVorbereiten(anmeldeName)
-  const mail = email.trim()
+const registrieren = async (event) => {
+  event.preventDefault()
+  if (authLaden) return
+  const form = event.currentTarget
+  const daten = new FormData(form)
+  const name = nameVorbereiten(String(daten.get('spielername') ?? ''))
+  const mail = String(daten.get('email') ?? '').trim()
+  const passwort = String(daten.get('password') ?? '')
 
   setAuthLaden(true)
   setAuthMeldung('')
@@ -934,7 +937,7 @@ const registrieren = async () => {
   }
 
   bestaetigungenZuruecksetzen()
-  setPasswort('')
+  form.elements.namedItem('password').value = ''
   setAuthMeldung('Registrierung erfolgreich.')
 }
 const anmelden = async (event) => {
@@ -1500,26 +1503,27 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
         <form ref={hilfe.formular} className="zugang-form"
           key={registrierungOffen ? 'registrieren' : hilfe.anderes ? 'wechsel' : 'anmelden'}
           onSubmit={registrierungOffen
-            ? (event) => { event.preventDefault(); void registrieren() }
+            ? registrieren
             : (event) => { void anmelden(event).finally(hilfe.korrigieren) }}>
-          <input type="text" name="spielername" placeholder="Spielername" aria-label="Spielername"
+          {registrierungOffen && <label htmlFor="zugang-name">Spielername</label>}
+          <input id="zugang-name" type="text" name="spielername" placeholder="Spielername" aria-label="Spielername"
             className="spielername-eingabe" dir="auto" required hidden={hilfe.bekannt}
             autoComplete="off" value={hilfe.bekannt ? letzterSpieler.name : anmeldeName}
             onChange={(event) => { bestaetigungenZuruecksetzen(); setAnmeldeName(event.target.value) }} />
-          <input type="email" name="email" placeholder="E-Mail" aria-label="E-Mail"
+          {registrierungOffen && <label htmlFor="zugang-mail">E-Mail</label>}
+          <input id="zugang-mail" type="email" name="email" placeholder="E-Mail" aria-label="E-Mail"
             autoComplete="username" required
             className={hilfe.kompakt ? 'zugang-verdeckt' : undefined}
             tabIndex={hilfe.kompakt ? -1 : undefined}
-            {...(registrierungOffen ? { value: email, onChange: event => {
-              bestaetigungenZuruecksetzen()
-              setEmail(event.target.value)
-            }} : { defaultValue: hilfe.anderes ? '' : letzterSpieler?.email || '' })} />
-          {registrierungOffen && <small>Mindestens {mindestlaenge} Zeichen, maximal 72 UTF-8-Bytes.</small>}
+            defaultValue={registrierungOffen || hilfe.anderes ? '' : letzterSpieler?.email || ''}
+            onChange={registrierungOffen ? bestaetigungenZuruecksetzen : undefined} />
+          {registrierungOffen && <label htmlFor="zugang-passwort">Passwort</label>}
           <div className={hilfe.kompakt ? 'zugang-verdeckt' : undefined} inert={hilfe.kompakt}>
-            <Passwortfeld name="password" placeholder="Passwort" aria-label="Passwort"
-              autoComplete={registrierungOffen ? 'new-password' : 'current-password'} required
-              {...(registrierungOffen ? { value: passwort, onChange: event => setPasswort(event.target.value) } : {})} />
+            <Passwortfeld id="zugang-passwort" name="password" placeholder="Passwort" aria-label="Passwort"
+              aria-describedby={registrierungOffen ? 'passwort-hinweis' : undefined}
+              autoComplete={registrierungOffen ? 'new-password' : 'current-password'} required />
           </div>
+          {registrierungOffen && <small id="passwort-hinweis">Mindestens {mindestlaenge} Zeichen, maximal 72 UTF-8-Bytes.</small>}
           {!registrierungOffen && !hilfe.bekannt && <label className="merk-option">
             <input type="checkbox" checked={hilfe.merken} onChange={event => hilfe.setMerken(event.target.checked)} />
             E-Mail auf diesem Gerät merken
@@ -1545,15 +1549,12 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
           merkWunsch.current = null
           hilfe.wechseln()
           setAnmeldeName('')
-          setEmail('')
-          setPasswort('')
           setAuthMeldung('')
         }}>Anderes Konto verwenden</button> :
-        <button type="button" disabled={authLaden} onClick={() => {
+        <button type="button" className={registrierungOffen ? 'konto-wechsel' : undefined}
+          disabled={authLaden} onClick={() => {
           setAnmeldeName(registrierungOffen && !hilfe.anderes ? letzterSpieler?.name ?? '' : '')
-          setEmail('')
           setRegistrierungOffen(!registrierungOffen)
-          setPasswort('')
           bestaetigungenZuruecksetzen()
           setAuthMeldung('')
         }}>{registrierungOffen ? 'Zur Anmeldung' : 'Konto erstellen'}</button>}

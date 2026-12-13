@@ -1673,3 +1673,19 @@ css
 }
 .anmeldung .recht-links { margin-bottom: 0; font-size: .87rem; }
 .anmeldung .letztes-profil { margin: 12px 0 16px; line-height: 1.4; }
+.zugang-form > label[for] {
+  text-align: left;
+  font-weight: bold;
+  color: #ffe49a;
+  margin-bottom: -6px;
+}
+.zugang-form > small { text-align: left; line-height: 1.4; }
+.zugang-form .recht-bestaetigung {
+  margin: 0;
+  padding: 0;
+  justify-content: flex-start;
+  font-size: .94rem;
+  line-height: 1.45;
+}
+.zugang-form .recht-bestaetigung span { min-width: 0; overflow-wrap: anywhere; }
+.zugang-form .recht-bestaetigung input { width: 18px; height: 18px; accent-color: #e8ca70; }

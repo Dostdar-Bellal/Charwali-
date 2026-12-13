@@ -19,6 +19,7 @@ try {
     p.setDefaultTimeout(4500)
     const errors=[]
     p.on('pageerror', e=>errors.push(e.message))
+    let registrierungen=0
     let versuche=0
     await p.route('**/*',route=>{
       const req=route.request()
@@ -27,6 +28,16 @@ try {
       if(url.origin!==api) return route.abort()
       const reply=(json,status=200)=>route.fulfill({json,status})
       switch(url.pathname.split('/').pop()){
+        case 'signup': {
+          registrierungen++
+          const body=req.postDataJSON()
+          assert.equal(body.email,email)
+          assert.equal(body.data.spieler_name,name)
+          assert.equal(body.data.volljaehrigkeit_bestaetigt,true)
+          assert.equal(body.data.nutzungsbedingungen_akzeptiert,true)
+          assert.equal(body.data.nutzungsbedingungen_version,'2026-12-13-v2')
+          return reply(user)
+        }
         case 'token':
           versuche++
           if(versuche>1) return reply({code:'invalid_credentials',message:'invalid credentials'},400)
@@ -103,7 +114,33 @@ try {
     await button('Konto erstellen').click()
     await button('Registrieren').waitFor()
     assert.equal(await feld('Passwort').getAttribute('autocomplete'),'new-password')
+    const submit=button('Registrieren')
+    const checks=panel.getByRole('checkbox')
+    assert.ok(await submit.isDisabled())
+    assert.equal(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth),true)
+    assert.ok(await panel.evaluate(el=>{
+      const rows=[...el.querySelectorAll('.zugang-form > *, .konto-wechsel, .recht-links')]
+        .filter(row=>row.offsetHeight).map(row=>row.getBoundingClientRect())
+      return rows.every((rect,i)=>!i || rect.top>=rows[i-1].bottom)
+    }))
+    await panel.screenshot({path:'/tmp/register-'+width+'.png'})
+    await feld('Spielername').fill(name)
+    await feld('E-Mail').fill(email)
+    await feld('Passwort').fill('kurz')
+    await checks.first().check()
+    assert.ok(await submit.isDisabled())
+    await checks.last().check()
+    await submit.click()
+    await panel.getByText(/Das Passwort muss/).waitFor()
+    assert.equal(registrierungen,0)
+    await feld('Passwort').fill(pw)
+    await submit.click()
+    await panel.getByText('Registrierung erfolgreich.').waitFor()
+    assert.equal(registrierungen,1)
+    assert.equal(await feld('Passwort').inputValue(),'')
+    assert.ok(await submit.isDisabled())
     await button('Zur Anmeldung').click()
+    await check('neu')
     assert.deepEqual(errors,[])
     console.log(width,'OK')
     await p.close()

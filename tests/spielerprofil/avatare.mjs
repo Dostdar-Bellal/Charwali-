@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { chromium } from 'playwright-core'
 
 // Local Vite build with VITE_SUPABASE_URL=http://127.0.0.1:54321, no real accounts.
-const app = 'http://127.0.0.1:4184'
+const app = process.env.CHARWALI_LOCAL_APP || 'http://127.0.0.1:4184'
 const browser = await chromium.launch({ executablePath: process.env.CHARWALI_TEST_CHROMIUM || '/usr/bin/chromium' })
 const user = { id: '00000000-0000-4000-8000-000000000003', aud: 'authenticated',
   email: 'spieler@example.com', user_metadata: { spieler_name: 'Testperson' } }
@@ -73,8 +73,19 @@ try {
     assert.equal(await lobby.getAttribute('src'),foto || '/avatare/02.jpg')
     const before=zugriffe.length
     await edit()
-    await dlg.locator('.bildraster img').evaluateAll(imgs=>Promise.all(imgs.map(img=>img.decode())))
-    assert.equal(await dlg.locator('.bildraster button').count(),16)
+    const bilder = new Set()
+    for (const gruppe of ['Männer','Frauen','Royal & elegant','Cartoons']) {
+      await click(gruppe)
+      assert.equal(await dlg.locator('.bildraster button').count(),10)
+      const urls=await dlg.locator('.bildraster img').evaluateAll(imgs=>Promise.all(imgs.map(async img=>{
+        await img.decode()
+        if (img.naturalWidth!==192 || img.naturalHeight!==192) throw Error('Bildgröße')
+        return img.src
+      })))
+      urls.forEach(url=>bilder.add(url))
+      assert.ok(await dlg.evaluate(el=>el.scrollWidth<=el.clientWidth))
+    }
+    assert.equal(bilder.size,40)
     assert.ok(await dlg.evaluate(el=>el.scrollWidth<=el.clientWidth))
     assert.equal(await dlg.getByRole('button',{name:'Roboter'}).count(),0)
     assert.equal(await dlg.locator('img[src="/avatare/08.jpg"]').count(),0)
@@ -88,6 +99,7 @@ try {
     await p.waitForFunction(()=>document.querySelector('.lobby-profilfoto > img')?.getAttribute('src')==='/avatare/02.jpg')
     assert.ok(foto.startsWith('data:image/jpeg;'))
     await edit()
+    await click('Cartoons')
     await click('Fuchs')
     await save()
     assert.equal(await lobby.getAttribute('src'),foto)
@@ -114,6 +126,7 @@ try {
     await p.locator('.bild-am-tisch:enabled').waitFor()
     assert.equal(await sitz.getAttribute('src'),foto)
     await edit()
+    await click('Cartoons')
     await click('Eule')
     await save()
     assert.equal(await sitz.getAttribute('src'),foto)

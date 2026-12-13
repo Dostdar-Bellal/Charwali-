@@ -1553,16 +1553,6 @@ css
   margin: 4px auto;
 }
 .spieler .aufdeckuhr i { width: 7px; height: 4px; }
-.pack-ziel {
-  display: flex;
-  flex: 0 0 100%;
-  flex-wrap: wrap;
-  justify-content: center;
-  align-items: center;
-  gap: 6px;
-  margin-block-end: 6px;
-}
-.pack-ziel select { min-height: 44px; }
 .pwa-installation { margin: 16px auto; max-width: 38rem; }
 .pwa-installation p { margin-top: 8px; }
 .charwali .anmeldung > h2, .pwa-installation p { color: #fff4cc; }
@@ -1586,7 +1576,7 @@ css
   .spieler { width: 100%; }
   .tisch-mitte .gemeinsamer-topf { margin: 6px auto; padding: 6px 10px; gap: 4px; }
   .kartenfarben { margin-top: 3px; }
-  .charwali button.spielkarte { width: 44px; height: 60px; padding: 0; }
+  .charwali button.spielkarte { padding: 0; }
   .packs-auswahl { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
   .pack-feld .pack-karten { min-height: 60px; }
 }
@@ -1690,24 +1680,19 @@ css
 .zugang-form .recht-bestaetigung span { min-width: 0; overflow-wrap: anywhere; }
 .zugang-form .recht-bestaetigung input { width: 18px; height: 18px; accent-color: #e8ca70; }
 
+/* Die Symbole folgen wie im Original der Schriftgröße der jeweiligen Karte. */
 .spielkarte .karten-symbol {
   display: block;
-  width: 100%;
-  height: auto;
+  width: .68em;
+  height: .68em;
   pointer-events: none;
 }
-/* Eigene Spalten für Eckzeichen und Mitte, auch bei der zweistelligen 10. */
-.spielkarte .kartenzeichen { width: 42%; }
-.spielkarte .karten-ecke { width: 22%; }
-.spielkarte .oben-links { left: 3%; }
-.spielkarte .unten-rechts { right: 3%; }
+.spielkarte .karten-ecke span { align-self: flex-start; }
 .spielkarte .karten-ecke strong { white-space: nowrap; }
-.spielkarte .karten-ecke span { width: 92%; }
 @media (max-width: 700px) {
-  .ziehbereich .ziehkarte .oben-links { top: 2px; left: 6%; }
-  .ziehbereich .ziehkarte .unten-rechts { bottom: 2px; right: 6%; }
-  .ziehbereich .ziehkarte .karten-ecke { width: 20%; }
-  .ziehbereich .ziehkarte .kartenzeichen { width: 40%; }
+  .ziehbereich .ziehkarte .oben-links { top: 2px; left: 2px; }
+  .ziehbereich .ziehkarte .unten-rechts { bottom: 2px; right: 2px; }
+  .ziehbereich .ziehkarte .karten-symbol { width: .60em; height: .60em; }
   .ziehbereich .ziehkarte > strong, .ziehkarte .gewinner-markierung { padding-inline: 1px; }
   .ziehkarte .gewinner-markierung { font-size: 10px; }
 }

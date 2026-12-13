@@ -1,14 +1,19 @@
 import { useRef, useState } from 'react'
 import './Profilbild.css'
 
+const kategorien = ['Männer', 'Frauen', 'Cartoons', 'Royal & elegant']
 const motive = [
-  'Bart', 'Silberhaar', 'Locken', 'Schnurrbart',
-  'Zöpfe', 'Bob mit Brille', 'Rote Locken', 'Türkises Kopftuch',
-  'CHARWALI', 'Fuchs', 'Eule', 'Panda',
-  'Astronaut', 'Katze', 'Koala', 'Pinguin',
+  'Minzgrüner Hoodie', 'Dunkler Bart', 'Runde Brille', 'Silberbart', 'Schnurrbart',
+  'Kupferlocken', 'Goldene Brille', 'Kopfhörer', 'Silberhaar', 'Haarknoten',
+  'Goldene Creolen', 'Rote Brille', 'Schwarzer Bob', 'Türkiser Sari', 'Violettes Kopftuch',
+  'Rote Wellen', 'Silberne Zöpfe', 'Blonder Kurzhaarschnitt', 'Pferdeschwanz', 'Jade-Haarnadel',
+  'Katze mit Sonnenbrille', 'Frosch mit Fliege', 'Panda', 'Lama mit Schal', 'Fuchs',
+  'Otter im Regenmantel', 'Papagei', 'Oktopus', 'Eule', 'Bulldogge',
+  'Smaragdkönigin', 'Rubinkönig', 'Kaiserin', 'Prinz', 'Saphirkönigin',
+  'Maharadscha', 'Herzogin', 'Gentleman', 'Gräfin', 'König in Blau',
 ]
-const pfad = index => index === 8 ? '/charwali-share.jpg' : '/avatare/' + String(index).padStart(2, '0') + '.jpg'
-const mensch = pfad(2)
+const pfad = index => '/avatare/serie/' + String(index + 1).padStart(2, '0') + '.webp'
+const mensch = '/avatare/02.jpg'
 const roboter = '/avatare/08.jpg'
 
 // Früher gewählte Avatare sind JPEGs ohne Motiv-ID. Nur die Anzeige
@@ -76,6 +81,7 @@ async function fotoLesen(datei) {
 export function Bildauswahl({ foto, gesperrt, speichern, amTisch = false }) {
   const dialog = useRef(null)
   const eingabe = useRef(null)
+  const [gruppe, setGruppe] = useState(0)
   const [offen, setOffen] = useState(false)
   const [auswahl, setAuswahl] = useState(undefined)
   const [wartet, setWartet] = useState(false)
@@ -123,6 +129,7 @@ export function Bildauswahl({ foto, gesperrt, speichern, amTisch = false }) {
       onClick={() => {
         setAuswahl(undefined)
         setFehler('')
+        setGruppe(0)
         setOffen(true)
         dialog.current.showModal()
       }}>
@@ -134,8 +141,12 @@ export function Bildauswahl({ foto, gesperrt, speichern, amTisch = false }) {
       {offen && <>
         <h2>Profilbild wählen</h2>
         <Profilbild foto={vorschau} eigenes />
-        <div className="bildraster">
-          {motive.map((name, i) => <button key={name} type="button" disabled={wartet}
+        <div className="bildgruppen" role="group" aria-label="Avatar-Kategorien">
+          {kategorien.map((titel, index) => <button key={titel} type="button"
+            aria-pressed={gruppe === index} onClick={() => setGruppe(index)}>{titel}</button>)}
+        </div>
+        <div className="bildraster" role="group" aria-label={kategorien[gruppe]}>
+          {motive.map((name, i) => Math.floor(i / 10) === gruppe && <button key={name} type="button" disabled={wartet}
             aria-label={name} aria-pressed={auswahl === pfad(i)}
             onClick={() => { setAuswahl(pfad(i)); setFehler('') }}>
             <img loading="lazy" src={pfad(i)} alt="" />

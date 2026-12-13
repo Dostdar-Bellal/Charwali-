@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { neuesDeck } from '../../src/spielregeln.js'
 
 // Lokalen Produktionsbuild mit Dummy-API auf 127.0.0.1:54321 verwenden.
-const app = 'http://127.0.0.1:4189'
+const app = process.env.CHARWALI_LOCAL_APP || 'http://127.0.0.1:4189'
 const browser = await chromium.launch({executablePath:process.env.CHARWALI_TEST_CHROMIUM || '/usr/bin/chromium'})
 const deck = neuesDeck()
 assert.equal(new Set(deck.map(k => k.id)).size,52)
@@ -86,6 +86,8 @@ async function pruefen(training,width) {
     hand=pack(i*13,13)
     if(i) spiel.spielstatus={handId:'h'+i}
     await check(hand)
+    assert.equal(await page.locator('.pack-ziel, .eigene-hand select').count(),0)
+    assert.equal(await page.getByText('Nächstes freies Pack').count(),0)
     await page.locator('.ziehbare-karte').first().click()
     await page.locator('.pack-feld .vorderseite').first().waitFor()
     await check(hand)

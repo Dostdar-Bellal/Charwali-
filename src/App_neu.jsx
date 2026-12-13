@@ -226,7 +226,6 @@ function Charwali({ benutzer, konto, merkWunsch }) {
   const [anmeldeName, setAnmeldeName] = useState(letzterSpieler?.name ?? '')
   const hilfe = useAnmeldehilfe(letzterSpieler, !benutzer && !registrierungOffen, anmeldeName)
   const [videoLaeuft, setVideoLaeuft] = useState(false)
-  const [packZiel, setPackZiel] = useState(null)
   const [profil, setProfil] = useState(null)
   const [profilEntwurf, setProfilEntwurf] = useState(null)
   const [profilFehler, setProfilFehler] = useState('')
@@ -371,8 +370,6 @@ function Charwali({ benutzer, konto, merkWunsch }) {
   const handId = status.handId
   const fertigIds = status.fertigIds ?? []
   const einzelnerVierling = istVierling(packs[0])
-  const packZielIndex = packZiel?.handId === handId && packZiel?.tischId === tischId &&
-    (!einzelnerVierling || packZiel.index === 0) ? packZiel.index : null
   const vierlingRestAbgelegt = einzelnerVierling && abgelegterVierling === packs[0]
   const normalePacksVoll = packs.every((pack) => pack.length === 3)
   const packsNachStaerke = packs.slice(0, 3).every((pack, index) => vergleichePacks(pack, packs[index + 1]) >= 0)
@@ -1480,12 +1477,14 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
   return (
     <main className="charwali">
       <header className="kopf">
-        <div className="deko-linie">
+        {!tischGewählt ? <div className="markenlogo">
+          <img src="/logo-192.png" width="192" height="192" alt="" />
+        </div> : <div className="deko-linie">
           <span>♠</span>
           <span>♥</span>
           <span>♣</span>
           <span>♦</span>
-        </div>
+        </div>}
         <h1>CHARWALI</h1>
         {!tischGewählt && <Installation />}
      </header>
@@ -2091,17 +2090,6 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
                 onDragOver={(event) => event.preventDefault()}
                 onDrop={handleDropZurHand}
               >
-                {!vierlingRestAbgelegt && <label className="pack-ziel">
-                  Karten beim Antippen ablegen in
-                  <select value={packZielIndex ?? ''}
-                    onChange={(event) => setPackZiel(event.target.value === '' ? null : {
-                      handId, tischId, index: Number(event.target.value),
-                    })}>
-                    <option value="">Nächstes freies Pack</option>
-                    {packs.slice(0, einzelnerVierling ? 1 : 4).map((_, index) =>
-                      <option key={index} value={index}>Pack {index + 1}</option>)}
-                  </select>
-                </label>}
                 {!vierlingRestAbgelegt && sortierteHand.map((karte) => (
                   <Spielkarte
                     key={karte.id}
@@ -2111,7 +2099,7 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
                     onClick={() => {
                       const vierling = packs[0].length === 3 &&
                         packs[0].every((k) => k.rang === karte.rang)
-                      const ziel = packZielIndex ?? (vierling ? 0 : packs.findIndex((pack) => pack.length < 3))
+                      const ziel = vierling ? 0 : packs.findIndex((pack) => pack.length < 3)
                       if (ziel >= 0) kartePackHinzufuegen(karte, ziel)
                     }}
                     onDragStart={(event) => {

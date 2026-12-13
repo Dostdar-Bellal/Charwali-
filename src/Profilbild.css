@@ -17,11 +17,52 @@
 }
 .bildauswahl::backdrop { background:#04140ddd; }
 .bildauswahl h2 { margin:0 0 10px; color:#e8ca70; font: bold 21px system-ui; }
-.bildraster { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; margin:16px 0; }
-.bildraster button { background:none; padding:0; margin:0; border-radius:50%; aspect-ratio:1; }
+.bildraster { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:8px; margin:16px 0; }
+.charwali .bildraster button { min-width:0; border:0; background:none; padding:0; margin:0; border-radius:50%; aspect-ratio:1; }
 .bildraster button[aria-pressed=true] { outline:3px solid #ffdc72; outline-offset:2px; }
 .bildraster img { width:100%; height:auto; margin:0; }
 .bildauswahl button.bild-link { background:transparent; color:#fff4cc; padding:8px; text-decoration:underline; }
 .bildaktionen { display:flex; justify-content:space-between; margin-top:12px; border-top:1px solid #e8ca7055; padding-top:12px; }
 .bildaktionen button { padding:8px 12px; }
 .bildauswahl p { color:#fff4cc; font-size:14px; margin:4px; }
+.profil-bild, .bildraster img, .markenlogo {
+  box-sizing:border-box;
+  padding:2px;
+  background:linear-gradient(135deg,#a16a1d,#fff3aa 30%,#bb822b 60%,#ffe48a 83%,#985c1b);
+}
+.bildgruppen {
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:6px;
+  margin-top:12px;
+}
+.charwali .bildgruppen button {
+  color:#fff1be;
+  background:#163929;
+  border:1px solid #a68d4e;
+  padding:6px 2px;
+  margin:0;
+  font-size:14px;
+  min-height:40px;
+  border-radius:12px;
+}
+.charwali .bildgruppen button[aria-pressed=true] {
+  background:#ebce78;
+  color:#102719;
+}
+.markenlogo {
+  width:clamp(88px,12vw,112px);
+  aspect-ratio:1;
+  margin:4px auto;
+  border-radius:50%;
+  box-shadow:0 3px 14px #0006;
+  padding:3px;
+}
+.markenlogo img {
+  display:block;
+  width:100%;
+  height:100%;
+  border-radius:50%;
+  padding:12%;
+  background:radial-gradient(circle,#0c843c,#064521 65%,#062f1b);
+}

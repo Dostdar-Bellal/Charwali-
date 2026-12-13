@@ -1,3 +1,4 @@
+import { Bildauswahl, Profilbild } from './Profilbild.jsx'
 import KontoZugang from './KontoZugang.jsx'
 import { Passwortfeld } from './Passwortfeld.jsx'
 import { mindestlaenge, passwortfehler } from './passwort.js'
@@ -140,20 +141,6 @@ function Spielpack({ karten = [], verdeckt = false, gewonnen = false }) {
       ))}
     </div>
   )
-}
-
-function Profilbild({ foto, eigenes = false }) {
-  const [defekt, setDefekt] = useState(false)
-  const groesse = eigenes ? '75px' : 'var(--profil-symbol, 65px)'
-  const rahmen = { width: groesse, height: groesse, borderRadius: '50%', margin: '0 auto 5px' }
-  if (foto && !defekt) {
-    return <img src={foto} alt={eigenes ? 'Mein Profilfoto' : ''} draggable={false}
-      onError={() => setDefekt(true)} onContextMenu={(event) => event.preventDefault()}
-      style={{ ...rahmen, objectFit: 'cover', display: 'block' }} />
-  }
-  return <div role="img" aria-label="Standard-Profilbild"
-    style={{ ...rahmen, background: eigenes ? undefined : '#ddd', display: 'grid',
-      placeItems: 'center', fontSize: eigenes ? '40px' : '28px' }}>👤</div>
 }
 
 function profilSpaltenLaden(client, benutzerId, spalten) {
@@ -837,34 +824,10 @@ function Charwali({ benutzer, konto }) {
 
 const [authMeldung, setAuthMeldung] = useState('')
 const profilAbruf = useRef(0)
-const fotoDatei = useRef(null)
 const eigenesProfilfoto = profil?.id === benutzerId ? profil?.profilfoto : null
 const spielerFotos = sichtbareSitze.map((sitz) =>
   sitz.spieler_id && (sitz.spieler_id === benutzerId ? eigenesProfilfoto : sitz.profilfoto))
 
-async function spielerFotoAendern(event) {
-  const datei = event.currentTarget.files[0]
-  event.currentTarget.value = ''
-  if (!datei || !benutzerId) return
-
-  return tischAktion(async () => {
-    try {
-      if (!datei.type.startsWith('image/') || datei.size > 10 * 1024 * 1024) {
-        throw new Error('Bitte wähle ein Bild mit höchstens 10 MB.')
-      }
-      const bild = await createImageBitmap(datei)
-      const canvas = document.createElement('canvas')
-      const faktor = Math.min(1, 256 / Math.max(bild.width, bild.height))
-      canvas.width = Math.max(1, Math.round(bild.width * faktor))
-      canvas.height = Math.max(1, Math.round(bild.height * faktor))
-      canvas.getContext('2d').drawImage(bild, 0, 0, canvas.width, canvas.height)
-      bild.close()
-      await profilfotoSpeichern(canvas.toDataURL('image/jpeg', 0.8))
-    } catch (error) {
-      setMeldung('Profilfoto konnte nicht gespeichert werden. ' + error.message)
-    }
-  })
-}
 async function profilfotoSpeichern(profilfoto) {
   const { data: { session }, error: sitzungsfehler } = await supabase.auth.getSession()
   if (sitzungsfehler || session?.user?.id !== benutzerId) {
@@ -879,15 +842,6 @@ async function profilfotoSpeichern(profilfoto) {
   setMeldung(profilfoto ? 'Dein Profilfoto wurde gespeichert.' : 'Dein Profilfoto wurde entfernt.')
 }
 
-function spielerFotoEntfernen() {
-  return tischAktion(async () => {
-    try {
-      await profilfotoSpeichern(null)
-    } catch (error) {
-      setMeldung('Profilfoto konnte nicht entfernt werden. ' + error.message)
-    }
-  })
-}
 const [authLaden, setAuthLaden] = useState(false)
 const [volljaehrig, setVolljaehrig] = useState(false)
 const [bedingungenAkzeptiert, setBedingungenAkzeptiert] = useState(false)
@@ -1653,13 +1607,8 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
     <KontoKontakt />
     <div className="lobby-profilfoto" style={{ textAlign: 'center', margin: '15px 0' }}>
       <Profilbild key={eigenesProfilfoto} foto={eigenesProfilfoto} eigenes />
-      <button type="button" disabled={beschaeftigt || profil?.id !== benutzerId} onClick={() => fotoDatei.current?.click()}>
-        {eigenesProfilfoto ? 'Mein Profilfoto ändern' : 'Profilfoto hinzufügen (freiwillig)'}
-      </button>
-      <input ref={fotoDatei} type="file" accept="image/*" hidden onChange={spielerFotoAendern} />
-      {eigenesProfilfoto && (
-        <button type="button" disabled={beschaeftigt} onClick={spielerFotoEntfernen}>Profilfoto entfernen</button>
-      )}
+      <Bildauswahl key={benutzerId} foto={eigenesProfilfoto} gesperrt={beschaeftigt || profil?.id !== benutzerId}
+        speichern={profilfotoSpeichern} />
     </div>
     <button
   type="button"
@@ -1770,6 +1719,7 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
     <span>Platz {platz.platz_nummer}</span>
 
     <strong>
+      {platz.spieler_id && <Profilbild klein foto={platz.spieler_id === benutzerId ? eigenesProfilfoto : platz.profilfoto} />}
       <Spielername>{platz.spieler_name || 'Noch frei'}</Spielername>{' '}<Landesflagge code={platz.land_code} />
     </strong>
 
@@ -2047,7 +1997,10 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
             }`}
            key={index}
 >
-  <Profilbild key={spielerFotos[index]} foto={spielerFotos[index]} />
+  {benutzerId && sichtbareSitze[index]?.spieler_id === benutzerId
+    ? <Bildauswahl key={benutzerId} amTisch foto={eigenesProfilfoto}
+        gesperrt={beschaeftigt || profil?.id !== benutzerId} speichern={profilfotoSpeichern} />
+    : <Profilbild foto={spielerFotos[index]} />}
 
    <h3 className={
   (markierterSpieler && markierterSpieler === sichtbareSitze[index]?.spieler_id) ||

@@ -217,9 +217,11 @@ testlauf: try {
       kontext.fillRect(0, 0, canvas.width, canvas.height)
       return canvas.toDataURL('image/png').split(',')[1]
     }, farbe)
+    await klick(page, 'Profilbild ändern')
     await avatar(page).locator('input[type=file]').setInputFiles({
       name: 'profil.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64'),
     })
+    await page.getByRole('dialog').getByRole('button', { name: 'Speichern' }).click()
     await page.getByText('Dein Profilfoto wurde gespeichert.', { exact: true }).waitFor()
     return avatar(page).getByRole('img', { name: 'Mein Profilfoto' }).getAttribute('src')
   }
@@ -242,7 +244,9 @@ testlauf: try {
   assert.equal(await avatar(erster.page).getByRole('img', { name: 'Mein Profilfoto' }).getAttribute('src'), fotoAlt)
   const fotoNeu = await fotoZuweisen(erster.page, '#00ff00')
   assert.notEqual(fotoNeu, fotoAlt)
+  await klick(erster.page, 'Profilbild ändern')
   await klick(erster.page, 'Profilfoto entfernen')
+  await erster.page.getByRole('dialog').getByRole('button', { name: 'Speichern' }).click()
   await avatar(erster.page).getByRole('img', { name: 'Standard-Profilbild' }).waitFor()
   assert.equal(sql(`select profilfoto is null from public.charwali_profile where id='${erster.id}'`), 't')
   await erster.page.reload()

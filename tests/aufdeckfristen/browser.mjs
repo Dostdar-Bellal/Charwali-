@@ -236,7 +236,9 @@ try {
     zeichnung.fillRect(0, 0, 32, 32)
     return canvas.toDataURL('image/png').split(',')[1]
   })
+  await ersatz.page.getByRole('button', { name: 'Profilbild ändern' }).click()
   await fotoEingabe.setInputFiles({ name: 'profil.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') })
+  await ersatz.page.getByRole('dialog').getByRole('button', { name: 'Speichern' }).click()
   await ersatz.page.getByText('Dein Profilfoto wurde gespeichert.', { exact: true }).waitFor()
   const foto = sql(`select profilfoto from charwali_profile where id='${ersatz.id}'`)
   assert.match(foto, /^data:image\/jpeg;base64,/)

@@ -1,0 +1,125 @@
+import { useRef, useState } from 'react'
+import './Profilbild.css'
+
+const motive = [
+  'Bart', 'Silberhaar', 'Locken', 'Schnurrbart',
+  'Zöpfe', 'Bob mit Brille', 'Rote Locken', 'Türkises Kopftuch',
+  'Roboter', 'Fuchs', 'Eule', 'Panda',
+  'Astronaut', 'Katze', 'Koala', 'Pinguin',
+]
+const pfad = index => '/avatare/' + String(index).padStart(2, '0') + '.jpg'
+const standard = pfad(8)
+
+export function Profilbild({ foto, eigenes = false, klein = false }) {
+  const [defekt, setDefekt] = useState(null)
+  const vorhanden = foto && foto !== defekt
+  const alt = vorhanden ? (eigenes ? 'Mein Profilfoto' : '') : 'Standard-Profilbild'
+  return <img className={'profil-bild' + (klein ? ' mini' : eigenes ? ' gross' : '')}
+    src={vorhanden ? foto : standard} alt={alt} draggable={false}
+    onError={() => setDefekt(foto)} onContextMenu={event => event.preventDefault()} />
+}
+
+async function fotoLesen(datei) {
+  if (!datei.type.startsWith('image/') || datei.size > 10 * 1024 * 1024) {
+    throw new Error('Bitte wähle ein Bild mit höchstens 10 MB.')
+  }
+  const bild = await createImageBitmap(datei)
+  const canvas = document.createElement('canvas')
+  const seite = Math.min(bild.width, bild.height)
+  canvas.width = canvas.height = Math.min(256, seite)
+  try {
+    canvas.getContext('2d').drawImage(bild, (bild.width - seite) / 2,
+      (bild.height - seite) / 2, seite, seite, 0, 0, canvas.width, canvas.height)
+  } finally {
+    bild.close()
+  }
+  for (const qualitaet of [0.85, 0.7, 0.5]) {
+    const jpeg = canvas.toDataURL('image/jpeg', qualitaet)
+    if (jpeg.length <= 100000 && jpeg.startsWith('data:image/jpeg;base64,')) return jpeg
+  }
+  throw new Error('Das Foto lässt sich nicht verkleinern.')
+}
+
+export function Bildauswahl({ foto, gesperrt, speichern, amTisch = false }) {
+  const dialog = useRef(null)
+  const eingabe = useRef(null)
+  const [offen, setOffen] = useState(false)
+  const [auswahl, setAuswahl] = useState(undefined)
+  const [wartet, setWartet] = useState(false)
+  const [fehler, setFehler] = useState('')
+  const vorschau = auswahl === undefined ? foto : auswahl
+
+  async function hochladen(event) {
+    const datei = event.target.files[0]
+    event.target.value = ''
+    if (!datei) return
+    setWartet(true)
+    setFehler('')
+    setAuswahl(undefined)
+    try {
+      setAuswahl(await fotoLesen(datei))
+    } catch (error) {
+      setFehler(error.name === 'Error' ? error.message : 'Dieses Bild lässt sich nicht öffnen. Bitte wähle ein anderes.')
+    } finally {
+      setWartet(false)
+    }
+  }
+
+  async function bestaetigen() {
+    setWartet(true)
+    setFehler('')
+    try {
+      let wert = auswahl
+      if (motive.some((_, i) => pfad(i) === auswahl)) {
+        const antwort = await fetch(auswahl)
+        if (!antwort.ok) throw new Error('Avatar konnte nicht geladen werden.')
+        wert = await fotoLesen(await antwort.blob())
+      }
+      await speichern(wert)
+      dialog.current?.close()
+    } catch (error) {
+      setFehler('Speichern fehlgeschlagen. ' + error.message)
+    } finally {
+      setWartet(false)
+    }
+  }
+
+  return <>
+    <button type="button" className={amTisch ? 'bild-am-tisch' : undefined}
+      aria-label="Profilbild ändern" aria-haspopup="dialog" disabled={gesperrt}
+      onClick={() => {
+        setAuswahl(undefined)
+        setFehler('')
+        setOffen(true)
+        dialog.current.showModal()
+      }}>
+      {amTisch ? <Profilbild foto={foto} /> : 'Profilbild ändern'}
+    </button>
+    <dialog ref={dialog} className="bildauswahl" aria-label="Profilbild wählen"
+      onClose={() => { setOffen(false); setAuswahl(undefined) }}
+      onCancel={event => { if (wartet) event.preventDefault() }}>
+      {offen && <>
+        <h2>Profilbild wählen</h2>
+        <Profilbild foto={vorschau} eigenes />
+        <div className="bildraster">
+          {motive.map((name, i) => <button key={name} type="button" disabled={wartet}
+            aria-label={name} aria-pressed={auswahl === pfad(i)}
+            onClick={() => { setAuswahl(pfad(i)); setFehler('') }}>
+            <img loading="lazy" src={pfad(i)} alt="" />
+          </button>)}
+        </div>
+        <input ref={eingabe} type="file" accept="image/*" hidden onChange={hochladen} />
+        <button type="button" disabled={wartet} onClick={() => eingabe.current.click()}>Eigenes Foto wählen</button>
+        {foto && <button type="button" className="bild-link" disabled={wartet}
+          onClick={() => { setAuswahl(null); setFehler('') }}>Profilfoto entfernen</button>}
+        {foto && auswahl !== undefined && <p>Beim Speichern wird dein bisheriges Bild {auswahl ? 'ersetzt' : 'entfernt'}.</p>}
+        {fehler && <p role="alert">{fehler}</p>}
+        <div className="bildaktionen">
+          <button type="button" className="bild-link" disabled={wartet} onClick={() => dialog.current.close()}>Abbrechen</button>
+          <button type="button" disabled={wartet || gesperrt || auswahl === undefined}
+            onClick={bestaetigen}>Speichern</button>
+        </div>
+      </>}
+    </dialog>
+  </>
+}

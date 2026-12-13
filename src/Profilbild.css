@@ -1,0 +1,27 @@
+.profil-bild, .bildraster img {
+  display:block;
+  object-fit:cover;
+  border-radius:50%;
+  width:var(--profil-symbol,65px);
+  height:var(--profil-symbol,65px);
+  margin:0 auto 5px;
+}
+.profil-bild.gross { width:75px; height:75px; }
+.profil-bild.mini { display:inline-block; vertical-align:middle; width:32px; height:32px; margin:0 6px 0 0; }
+.charwali button.bild-am-tisch { display:block; margin:auto; padding:0; background:transparent; border-radius:50%; }
+.bildauswahl {
+  box-sizing:border-box; width:min(94vw,390px); max-height:92dvh; overflow:auto;
+  padding:16px; margin:auto; background:#102719; color:#fff4cc;
+  border:1px solid #e8ca70; border-radius:22px; text-align:center;
+  font:16px/1.35 system-ui; white-space:normal;
+}
+.bildauswahl::backdrop { background:#04140ddd; }
+.bildauswahl h2 { margin:0 0 10px; color:#e8ca70; font: bold 21px system-ui; }
+.bildraster { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; margin:16px 0; }
+.bildraster button { background:none; padding:0; margin:0; border-radius:50%; aspect-ratio:1; }
+.bildraster button[aria-pressed=true] { outline:3px solid #ffdc72; outline-offset:2px; }
+.bildraster img { width:100%; height:auto; margin:0; }
+.bildauswahl button.bild-link { background:transparent; color:#fff4cc; padding:8px; text-decoration:underline; }
+.bildaktionen { display:flex; justify-content:space-between; margin-top:12px; border-top:1px solid #e8ca7055; padding-top:12px; }
+.bildaktionen button { padding:8px 12px; }
+.bildauswahl p { color:#fff4cc; font-size:14px; margin:4px; }

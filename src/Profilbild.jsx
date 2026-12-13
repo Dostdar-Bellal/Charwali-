@@ -4,20 +4,51 @@ import './Profilbild.css'
 const motive = [
   'Bart', 'Silberhaar', 'Locken', 'Schnurrbart',
   'Zöpfe', 'Bob mit Brille', 'Rote Locken', 'Türkises Kopftuch',
-  'Roboter', 'Fuchs', 'Eule', 'Panda',
+  'CHARWALI', 'Fuchs', 'Eule', 'Panda',
   'Astronaut', 'Katze', 'Koala', 'Pinguin',
 ]
-const pfad = index => '/avatare/' + String(index).padStart(2, '0') + '.jpg'
+const pfad = index => index === 8 ? '/charwali-share.jpg' : '/avatare/' + String(index).padStart(2, '0') + '.jpg'
 const mensch = pfad(2)
-const roboter = pfad(8)
+const roboter = '/avatare/08.jpg'
+
+// Früher gewählte Avatare sind JPEGs ohne Motiv-ID. Nur die Anzeige
+// des alten Robotermotivs ersetzen, unabhängig vom JPEG-Encoder.
+function farbprobe(bild) {
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = 16
+  const ctx = canvas.getContext('2d')
+  ctx.drawImage(bild, 0, 0, 16, 16)
+  return ctx.getImageData(0, 0, 16, 16).data
+}
+
+let vorlage
+async function alterRoboter(bild) {
+  if (bild.naturalWidth !== 192 || bild.naturalHeight !== 192) return false
+  const probe = farbprobe(bild)
+  if (!vorlage) {
+    const original = new Image()
+    original.src = roboter
+    vorlage = original.decode().then(() => farbprobe(original))
+  }
+  const referenz = await vorlage
+  const differenz = probe.reduce((summe, kanal, i) => summe + Math.abs(kanal - referenz[i]), 0)
+  return differenz < 8 * 16 * 16 * 3
+}
 
 export function Profilbild({ foto, eigenes = false, klein = false, computer = false }) {
   const [defekt, setDefekt] = useState(null)
-  const vorhanden = !computer && foto && foto !== defekt
+  const vorhanden = !computer && foto && foto !== roboter && foto !== defekt
   const standard = computer ? roboter : mensch
   const alt = vorhanden ? (eigenes ? 'Mein Profilfoto' : '') : computer ? 'Computerspieler' : 'Standard-Profilbild'
   return <img className={'profil-bild' + (klein ? ' mini' : eigenes ? ' gross' : '')}
     src={vorhanden ? foto : standard} alt={alt} draggable={false}
+    onLoad={event => {
+      if (vorhanden && foto.startsWith('data:image/jpeg;')) {
+        alterRoboter(event.currentTarget).then(treffer => {
+          if (treffer) setDefekt(foto)
+        }).catch(() => { /* Bei einem Lesefehler das Originalfoto beibehalten. */ })
+      }
+    }}
     onError={() => setDefekt(foto)} onContextMenu={event => event.preventDefault()} />
 }
 

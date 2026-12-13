@@ -1626,3 +1626,50 @@ css
 .lobby-einsatzgruppe .lobby-tischzeile {
   margin: 0.5rem 0 0;
 }
+
+.anmeldung {
+  width: min(100%, 25rem);
+  margin: 0 auto 1.5rem;
+  padding: clamp(12px, 4vw, 24px);
+  border: 1px solid #e8ca7066;
+  border-radius: 20px;
+  background: #153421;
+  overflow-wrap: anywhere;
+}
+.anmeldung > h2 { margin: 0 0 1rem; }
+.anmeldung .profil-bild { outline: 2px solid #e8ca70; }
+.anmeldung .zugang-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.zugang-form .passwortfeld, .zugang-form input:not([type=checkbox]) { width: 100%; }
+.zugang-form input:not([type=checkbox]) {
+  padding: 10px 12px;
+  min-height: 46px;
+  border: 1px solid #b1c6b7;
+  border-radius: 9px;
+  background: #fafcf8;
+  color: #102719;
+}
+.zugang-form .passwortfeld input:not([type=checkbox]) { padding-right: 50px; }
+.zugang-form .zugang-verdeckt { display: none; }
+.merk-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+  font-size: .9rem;
+}
+.merk-option input { width: 18px; height: 18px; accent-color: #e8ca70; }
+.anmeldung .konto-wechsel, .anmeldung .passwort-anforderung > button {
+  padding: 8px;
+  font-size: .92rem;
+  color: #ffe49a;
+  background: transparent;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.anmeldung .recht-links { margin-bottom: 0; font-size: .87rem; }
+.anmeldung .letztes-profil { margin: 12px 0 16px; line-height: 1.4; }

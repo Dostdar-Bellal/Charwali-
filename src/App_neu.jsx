@@ -1,3 +1,4 @@
+import { letztenSpielerLesen, useAnmeldehilfe, useProfilhinweis } from './Anmeldehilfe.js'
 import { Bildauswahl, Profilbild } from './Profilbild.jsx'
 import KontoZugang from './KontoZugang.jsx'
 import { Passwortfeld } from './Passwortfeld.jsx'
@@ -179,6 +180,7 @@ function lesefehler(datensatz, fehler, status) {
 }
 
 export default function App() {
+  const merkWunsch = useRef(null)
   const [benutzer, setBenutzer] = useState(null)
   useEffect(() => {
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
@@ -188,26 +190,14 @@ export default function App() {
   }, [])
 
   // Tischdaten und ausstehende Profilantworten gehören jeweils zu einem Konto.
-  if (!benutzer) return <Charwali benutzer={null} />
+  if (!benutzer) return <Charwali merkWunsch={merkWunsch} benutzer={null} />
   return <KontoZugang key={benutzer.id}>
     {(deaktivieren, wartet, fehler, aktualisieren) =>
-      <Charwali benutzer={benutzer} konto={{ deaktivieren, wartet, fehler, aktualisieren }} />}
+      <Charwali merkWunsch={merkWunsch} benutzer={benutzer} konto={{ deaktivieren, wartet, fehler, aktualisieren }} />}
   </KontoZugang>
 }
 
-const letzterSpielerSchluessel = 'charwali-letzter-spieler'
-
-function letztenSpielerLesen() {
-  try {
-    const eintrag = JSON.parse(window.localStorage.getItem(letzterSpielerSchluessel))
-    if (anzeigename(eintrag?.name, '') && Number.isFinite(eintrag.angemeldetAm)) return eintrag
-  } catch {
-    // Die Anmeldung funktioniert auch bei gesperrtem Browserspeicher.
-  }
-  return null
-}
-
-function Charwali({ benutzer, konto }) {
+function Charwali({ benutzer, konto, merkWunsch }) {
   
   const [sortierteHand, setSortierteHand] = useState([])
   const [packs, setPacks] = useState(leerePacks)
@@ -233,6 +223,7 @@ function Charwali({ benutzer, konto }) {
   const [registrierungOffen, setRegistrierungOffen] = useState(false)
   const [letzterSpieler] = useState(letztenSpielerLesen)
   const [anmeldeName, setAnmeldeName] = useState(letzterSpieler?.name ?? '')
+  const hilfe = useAnmeldehilfe(letzterSpieler, !benutzer && !registrierungOffen, anmeldeName)
   const [videoLaeuft, setVideoLaeuft] = useState(false)
   const [packZiel, setPackZiel] = useState(null)
   const [profil, setProfil] = useState(null)
@@ -250,20 +241,8 @@ function Charwali({ benutzer, konto }) {
   const benutzerId = benutzer?.id
   const registrierterSpielername = benutzerId && profil?.id === benutzerId
     ? anzeigename(profil.spieler_name, anzeigename(benutzer.user_metadata?.spieler_name)) : null
-  const letzteAnmeldung = benutzer?.last_sign_in_at
-  useEffect(() => {
-    if (!registrierterSpielername) return
-    const angemeldetAm = Date.parse(letzteAnmeldung) || 0
-    const bisher = letztenSpielerLesen()
-    if (bisher && bisher.angemeldetAm > angemeldetAm) return
-    try {
-      window.localStorage.setItem(letzterSpielerSchluessel, JSON.stringify({
-        name: registrierterSpielername, angemeldetAm,
-      }))
-    } catch {
-      // Das Profil bleibt auch ohne lokalen Hinweis verfügbar.
-    }
-  }, [registrierterSpielername, letzteAnmeldung])
+  useProfilhinweis(registrierterSpielername, benutzer?.last_sign_in_at, benutzer?.email,
+    profil?.profilfoto, merkWunsch)
 
   const { anfragen: trainingAnfragen, stand: trainingsstand, fehler: trainingFehler } =
     useTraining(benutzerId, Boolean(benutzerId && !gewählterTisch && !tischId && !gespeicherterTisch(benutzerId)))
@@ -955,6 +934,7 @@ const registrieren = async () => {
   }
 
   bestaetigungenZuruecksetzen()
+  setPasswort('')
   setAuthMeldung('Registrierung erfolgreich.')
 }
 const anmelden = async (event) => {
@@ -963,6 +943,10 @@ const anmelden = async (event) => {
   const adresse = String(formular.get('email') ?? '').trim()
   const kennwort = String(formular.get('password') ?? '')
   const name = nameVorbereiten(String(formular.get('spielername') ?? ''))
+  if (hilfe.bekannt && adresse !== hilfe.adresse.trim()) {
+    setAuthMeldung('Bitte prüfe die E-Mail-Adresse und den Spielernamen.')
+    return
+  }
   if (!name || !adresse || !kennwort) {
     setAuthMeldung('Bitte Spielername, E-Mail und Passwort eingeben.')
     return
@@ -1006,6 +990,7 @@ const anmelden = async (event) => {
       return
     }
 
+    merkWunsch.current = { adresse: adresse.toLowerCase(), merken: hilfe.merken }
     const { error: sitzungsfehler } = await supabase.auth.setSession(pruefSitzung)
     if (sitzungsfehler) {
       setAuthMeldung('Die Anmeldung konnte nicht abgeschlossen werden. Bitte versuche es erneut.')
@@ -1496,7 +1481,7 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
           <span>♦</span>
         </div>
         <h1>CHARWALI</h1>
-        {!tischGewählt && <Installation />}
+        {!tischGewählt && !hilfe.kompakt && <Installation />}
      </header>
      {benutzerId && <LobbyMusik key={benutzerId} benutzerId={benutzerId}
        sichtbar={!tischGewählt} videoLaeuft={videoLaeuft} />}
@@ -1506,23 +1491,39 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
     {!benutzer && (
       <section className="anmeldung">
         <h2>{registrierungOffen ? 'Spielerkonto registrieren' : 'Spieler-Anmeldung'}</h2>
-        {!registrierungOffen && letzterSpieler && (
-          <p>Zuletzt angemeldet als: <Spielername>{letzterSpieler.name}</Spielername></p>
+        {hilfe.bekannt && <Profilbild foto={letzterSpieler.foto} eigenes />}
+        {!registrierungOffen && !hilfe.anderes && letzterSpieler && (hilfe.bekannt || !hilfe.adresse) && (
+          <p className="letztes-profil">Zuletzt angemeldet als: <Spielername>{letzterSpieler.name}</Spielername></p>
         )}
 
 
-        <form key={registrierungOffen ? 'registrieren' : 'anmelden'} onSubmit={registrierungOffen
-          ? (event) => { event.preventDefault(); void registrieren() }
-          : anmelden}>
+        <form ref={hilfe.formular} className="zugang-form"
+          key={registrierungOffen ? 'registrieren' : hilfe.anderes ? 'wechsel' : 'anmelden'}
+          onSubmit={registrierungOffen
+            ? (event) => { event.preventDefault(); void registrieren() }
+            : (event) => { void anmelden(event).finally(hilfe.korrigieren) }}>
           <input type="text" name="spielername" placeholder="Spielername" aria-label="Spielername"
-            className="spielername-eingabe" dir="auto" required
-            value={anmeldeName} onChange={(event) => { bestaetigungenZuruecksetzen(); setAnmeldeName(event.target.value) }} />
+            className="spielername-eingabe" dir="auto" required hidden={hilfe.bekannt}
+            autoComplete="off" value={hilfe.bekannt ? letzterSpieler.name : anmeldeName}
+            onChange={(event) => { bestaetigungenZuruecksetzen(); setAnmeldeName(event.target.value) }} />
           <input type="email" name="email" placeholder="E-Mail" aria-label="E-Mail"
-            autoComplete="username" required value={email} onChange={(event) => { bestaetigungenZuruecksetzen(); setEmail(event.target.value) }} />
+            autoComplete="username" required
+            className={hilfe.kompakt ? 'zugang-verdeckt' : undefined}
+            tabIndex={hilfe.kompakt ? -1 : undefined}
+            {...(registrierungOffen ? { value: email, onChange: event => {
+              bestaetigungenZuruecksetzen()
+              setEmail(event.target.value)
+            }} : { defaultValue: hilfe.anderes ? '' : letzterSpieler?.email || '' })} />
           {registrierungOffen && <small>Mindestens {mindestlaenge} Zeichen, maximal 72 UTF-8-Bytes.</small>}
-          <Passwortfeld name="password" placeholder="Passwort" aria-label="Passwort"
-            autoComplete={registrierungOffen ? 'new-password' : 'current-password'} required
-            value={passwort} onChange={(event) => setPasswort(event.target.value)} />
+          <div className={hilfe.kompakt ? 'zugang-verdeckt' : undefined} inert={hilfe.kompakt}>
+            <Passwortfeld name="password" placeholder="Passwort" aria-label="Passwort"
+              autoComplete={registrierungOffen ? 'new-password' : 'current-password'} required
+              {...(registrierungOffen ? { value: passwort, onChange: event => setPasswort(event.target.value) } : {})} />
+          </div>
+          {!registrierungOffen && !hilfe.bekannt && <label className="merk-option">
+            <input type="checkbox" checked={hilfe.merken} onChange={event => hilfe.setMerken(event.target.checked)} />
+            E-Mail auf diesem Gerät merken
+          </label>}
 
           {registrierungOffen && <label className="recht-bestaetigung">
             <input type="checkbox" checked={volljaehrig} onChange={(event) => setVolljaehrig(event.target.checked)} />
@@ -1538,15 +1539,25 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
             {registrierungOffen ? 'Registrieren' : 'Anmelden'}
           </button>
         </form>
-        {!registrierungOffen && <KontoKontakt />}
-        {!registrierungOffen && <PasswortVergessen anmeldeEmail={email} />}
+        {!registrierungOffen && !hilfe.bekannt && <KontoKontakt />}
+        {!registrierungOffen && !hilfe.kompakt && <PasswortVergessen key={String(hilfe.anderes)} anmeldeEmail={hilfe.adresse} />}
+        {hilfe.bekannt ? <button className="konto-wechsel" type="button" disabled={authLaden} onClick={() => {
+          merkWunsch.current = null
+          hilfe.wechseln()
+          setAnmeldeName('')
+          setEmail('')
+          setPasswort('')
+          setAuthMeldung('')
+        }}>Anderes Konto verwenden</button> :
         <button type="button" disabled={authLaden} onClick={() => {
-          setAnmeldeName(registrierungOffen ? letzterSpieler?.name ?? '' : '')
+          setAnmeldeName(registrierungOffen && !hilfe.anderes ? letzterSpieler?.name ?? '' : '')
+          setEmail('')
           setRegistrierungOffen(!registrierungOffen)
           setPasswort('')
           bestaetigungenZuruecksetzen()
           setAuthMeldung('')
-        }}>{registrierungOffen ? 'Zur Anmeldung' : 'Konto erstellen'}</button>
+        }}>{registrierungOffen ? 'Zur Anmeldung' : 'Konto erstellen'}</button>}
+        {authMeldung && <p role="status">{authMeldung}</p>}
         <RechtLinks bezeichnung="Rechtliche Informationen zur Anmeldung" />
 
       </section>
@@ -1555,7 +1566,7 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
     <section className="spielehalle">
       <h2 className="gold-ueberschrift">CHARWALI SPIELEHALLE</h2>
       {benutzerId && <RechtLinks bezeichnung="Rechtliche Informationen in der Spielehalle" />}
-      {authMeldung && <p role="status">{authMeldung}</p>}
+      {benutzer && authMeldung && <p role="status">{authMeldung}</p>}
       {benutzerId && ungueltigerEinladungscode && <p role="status">Der Einladungscode ist ungültig.</p>}
       {meldung && <p role="status">{meldung}</p>}
 

@@ -290,7 +290,7 @@ testlauf: try {
   await pruefeName(letzterSpieler, spieler[3].name, spieler[3].dir)
   assert.equal(await nachbarTab.getByPlaceholder('Passwort').inputValue(), '')
   const gespeichert = await nachbarTab.evaluate(() => JSON.parse(localStorage.getItem('charwali-letzter-spieler')))
-  assert.deepEqual(Object.keys(gespeichert).sort(), ['angemeldetAm', 'name'])
+  assert.deepEqual(Object.keys(gespeichert).sort(), ['angemeldetAm', 'foto', 'kennung', 'name'])
   await nachbarTab.getByPlaceholder('Spielername').fill(spieler[1].name)
   await nachbarTab.getByPlaceholder('E-Mail').fill(spieler[1].email)
   await nachbarTab.getByPlaceholder('Passwort').fill(pw)

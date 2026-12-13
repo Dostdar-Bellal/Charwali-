@@ -6,6 +6,13 @@
     <link rel="icon" type="image/png" sizes="96x96" href="/logo-96.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#102719" />
+    <script>
+      // Chrome kann das einmalige Angebot vor React oder während des Kontowechsels senden.
+      window.addEventListener('beforeinstallprompt', function (event) {
+        event.preventDefault()
+        window.charwaliInstallPrompt = event
+      })
+    </script>
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" sizes="180x180" href="/logo-180.png" />
     <meta name="apple-mobile-web-app-title" content="CHARWALI" />

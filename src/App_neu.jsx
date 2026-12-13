@@ -1484,7 +1484,7 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
           <span>♦</span>
         </div>
         <h1>CHARWALI</h1>
-        {!tischGewählt && !hilfe.kompakt && <Installation />}
+        {!tischGewählt && <Installation />}
      </header>
      {benutzerId && <LobbyMusik key={benutzerId} benutzerId={benutzerId}
        sichtbar={!tischGewählt} videoLaeuft={videoLaeuft} />}

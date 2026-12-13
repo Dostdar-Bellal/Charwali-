@@ -1,3 +1,5 @@
+import { kartenfarbe } from './kartenfarbe.js'
+import { Kartenzeichen } from './Kartenzeichen.jsx'
 import { letztenSpielerLesen, useAnmeldehilfe, useProfilhinweis } from './Anmeldehilfe.js'
 import { Bildauswahl, Profilbild } from './Profilbild.jsx'
 import KontoZugang from './KontoZugang.jsx'
@@ -94,31 +96,32 @@ function Spielkarte({
   }
 
   if (!karte) return null
+  const farbe = kartenfarbe(karte)
 
   return (
     <button
       type="button"
       draggable={draggable}
       className={`spielkarte vorderseite ${
-        karte.rot ? 'rot' : 'schwarz'
+        farbe === 'Herz' || farbe === 'Karo' ? 'rot' : 'schwarz'
       } ${ausgewaehlt ? 'karte-ausgewaehlt' : ''} ${
         draggable ? 'ziehbare-karte' : ''
       }`}
-      aria-label={`${karte.name} ${karte.farbe}`}
+      aria-label={`${karte.name} ${farbe ?? 'unbekannte Farbe'}`}
       onClick={onClick}
       onDragStart={onDragStart}
       onDragEnd={onDragEnd}
     >
       <div className="karten-ecke oben-links">
         <strong>{karte.name}</strong>
-        <span>{karte.symbol}</span>
+        <span><Kartenzeichen farbe={farbe} /></span>
       </div>
 
-      <div className="kartenzeichen">{karte.symbol}</div>
+      <div className="kartenzeichen"><Kartenzeichen farbe={farbe} /></div>
 
       <div className="karten-ecke unten-rechts">
         <strong>{karte.name}</strong>
-        <span>{karte.symbol}</span>
+        <span><Kartenzeichen farbe={farbe} /></span>
       </div>
     </button>
   )
@@ -1284,8 +1287,8 @@ const anmelden = async (event) => {
 
     setMeldung(
       quelle === 'hand'
-        ? `Du ziehst Karte ${karte.name}${karte.symbol}. Lege sie in ein Pack.`
-        : `Du ziehst Karte ${karte.name}${karte.symbol} aus einem Pack.`,
+        ? `Du ziehst Karte ${karte.name} ${kartenfarbe(karte)}. Lege sie in ein Pack.`
+        : `Du ziehst Karte ${karte.name} ${kartenfarbe(karte)} aus einem Pack.`,
     )
   }
 
@@ -2012,7 +2015,7 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
   {benutzerId && sichtbareSitze[index]?.spieler_id === benutzerId
     ? <Bildauswahl key={benutzerId} amTisch foto={eigenesProfilfoto}
         gesperrt={beschaeftigt || profil?.id !== benutzerId} speichern={profilfotoSpeichern} />
-    : <Profilbild foto={spielerFotos[index]} />}
+    : <Profilbild foto={spielerFotos[index]} computer={sichtbareSitze[index]?.computer === true} />}
 
    <h3 className={
   (markierterSpieler && markierterSpieler === sichtbareSitze[index]?.spieler_id) ||
@@ -2205,7 +2208,7 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
             {ablegeKarte && (
               <p>
                 Abgelegte Karte: {ablegeKarte.name}{' '}
-                {ablegeKarte.symbol}
+                {kartenfarbe(ablegeKarte)}
               </p>
             )}
 

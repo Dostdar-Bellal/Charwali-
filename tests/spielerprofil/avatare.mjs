@@ -70,7 +70,7 @@ try {
     await login()
     await lobby.waitFor()
     await p.locator('.lobby-profilfoto > button:enabled').waitFor()
-    assert.equal(await lobby.getAttribute('src'),foto || '/avatare/08.jpg')
+    assert.equal(await lobby.getAttribute('src'),foto || '/avatare/02.jpg')
     const before=zugriffe.length
     await edit()
     await dlg.locator('.bildraster img').evaluateAll(imgs=>Promise.all(imgs.map(img=>img.decode())))
@@ -116,7 +116,7 @@ try {
       await click('Profilfoto entfernen')
       await save()
       assert.equal(foto,null)
-      assert.equal(await sitz.getAttribute('src'),'/avatare/08.jpg')
+      assert.equal(await sitz.getAttribute('src'),'/avatare/02.jpg')
     }
     tisch=false
     await p.close()

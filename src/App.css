@@ -1028,9 +1028,9 @@ css
 }
 @media (max-width: 700px) {
   .ziehbereich .ziehkarte {
-    width: 58px;
-    min-width: 58px;
-    max-width: 58px;
+    width: 68px;
+    min-width: 0;
+    max-width: 68px;
     overflow-wrap: anywhere;
     text-align: center;
   }
@@ -1689,3 +1689,25 @@ css
 }
 .zugang-form .recht-bestaetigung span { min-width: 0; overflow-wrap: anywhere; }
 .zugang-form .recht-bestaetigung input { width: 18px; height: 18px; accent-color: #e8ca70; }
+
+.spielkarte .karten-symbol {
+  display: block;
+  width: 100%;
+  height: auto;
+  pointer-events: none;
+}
+/* Eigene Spalten für Eckzeichen und Mitte, auch bei der zweistelligen 10. */
+.spielkarte .kartenzeichen { width: 42%; }
+.spielkarte .karten-ecke { width: 22%; }
+.spielkarte .oben-links { left: 3%; }
+.spielkarte .unten-rechts { right: 3%; }
+.spielkarte .karten-ecke strong { white-space: nowrap; }
+.spielkarte .karten-ecke span { width: 92%; }
+@media (max-width: 700px) {
+  .ziehbereich .ziehkarte .oben-links { top: 2px; left: 6%; }
+  .ziehbereich .ziehkarte .unten-rechts { bottom: 2px; right: 6%; }
+  .ziehbereich .ziehkarte .karten-ecke { width: 20%; }
+  .ziehbereich .ziehkarte .kartenzeichen { width: 40%; }
+  .ziehbereich .ziehkarte > strong, .ziehkarte .gewinner-markierung { padding-inline: 1px; }
+  .ziehkarte .gewinner-markierung { font-size: 10px; }
+}

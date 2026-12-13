@@ -8,12 +8,14 @@ const motive = [
   'Astronaut', 'Katze', 'Koala', 'Pinguin',
 ]
 const pfad = index => '/avatare/' + String(index).padStart(2, '0') + '.jpg'
-const standard = pfad(8)
+const mensch = pfad(2)
+const roboter = pfad(8)
 
-export function Profilbild({ foto, eigenes = false, klein = false }) {
+export function Profilbild({ foto, eigenes = false, klein = false, computer = false }) {
   const [defekt, setDefekt] = useState(null)
-  const vorhanden = foto && foto !== defekt
-  const alt = vorhanden ? (eigenes ? 'Mein Profilfoto' : '') : 'Standard-Profilbild'
+  const vorhanden = !computer && foto && foto !== defekt
+  const standard = computer ? roboter : mensch
+  const alt = vorhanden ? (eigenes ? 'Mein Profilfoto' : '') : computer ? 'Computerspieler' : 'Standard-Profilbild'
   return <img className={'profil-bild' + (klein ? ' mini' : eigenes ? ' gross' : '')}
     src={vorhanden ? foto : standard} alt={alt} draggable={false}
     onError={() => setDefekt(foto)} onContextMenu={event => event.preventDefault()} />

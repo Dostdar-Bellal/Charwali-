@@ -1,3 +1,4 @@
+import Spielabbruch from './Spielabbruch.jsx'
 import { kartenfarbe } from './kartenfarbe.js'
 import { Kartenzeichen } from './Kartenzeichen.jsx'
 import { letztenSpielerLesen, useAnmeldehilfe, useProfilhinweis } from './Anmeldehilfe.js'
@@ -1162,6 +1163,18 @@ const anmelden = async (event) => {
     }
   }
 
+  function einzeltrainingAbbrechen() {
+    if (!training || trainingsstand.menschen !== 1 || eigenerSitz < 0) return false
+    return tischAktion(async () => {
+      const { data, error } = await trainingAnfragen('einzelabbruch', trainingsraum, null, { handId })
+      if (error || !data?.erfolg || data.raum !== null) return false
+      tischZuruecksetzen()
+      setMeldung('Einzeltraining abgebrochen.')
+      window.scrollTo(0, 0)
+      return true
+    })
+  }
+
   function neuesSpiel() {
     if (spielAbgeschlossen || phase === 'trainingWarten' || (phase === 'bereit' && !handId)) {
       return spielAktion('verlassen', {}, tischZuruecksetzen)
@@ -1810,6 +1823,8 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
       <section className="training-warteraum">
         <h2>Computerspiel – Training</h2>
         <Trainingslimit rest={trainingsstand.rest} />
+        {trainingsstand.menschen === 1 && <Spielabbruch key={trainingsraum}
+          abbrechen={einzeltrainingAbbrechen} beschaeftigt={beschaeftigt} />}
         {phase === 'trainingWarten' && (
           <>
             <p>{sitze.filter((sitz) => !sitz.computer).length} von {trainingsstand.menschen} echten Spielern verbunden</p>

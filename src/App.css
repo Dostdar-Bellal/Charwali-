@@ -1721,3 +1721,23 @@ css
     box-shadow: 0 2px 3px #0005;
   }
 }
+
+.training-warteraum .abbruch-start, .spielabbruch button:last-child {
+  background: #102719;
+  border: 1px solid #e8ca70;
+  color: #ffe49a;
+}
+.training-warteraum .abbruch-start { margin: 6px; }
+.spielabbruch {
+  margin: auto;
+  width: min(94vw, 26rem);
+  border: 1px solid #e8ca70;
+  border-radius: 18px;
+  background: #153421;
+  color: #fff4cc;
+  padding: clamp(14px, 4vw, 24px);
+}
+.spielabbruch::backdrop { background: #03150fd9; }
+.spielabbruch h2 { font-size: 1.25rem; line-height: 1.35; margin: 0 0 1rem; color: #ffe49a; }
+.spielabbruch > div { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: 12px; }
+.spielabbruch button { padding: 10px 8px; }

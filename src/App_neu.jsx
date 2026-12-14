@@ -74,6 +74,16 @@ function Spielername({ children }) {
   return <bdi dir="auto" className="spielername">{anzeigename(children)}</bdi>
 }
 
+// Bis zum Laden und bei Netzfehlern bleiben die bisherigen Karten sichtbar.
+function Kartenbild({ datei, children }) {
+  const [geladen, setGeladen] = useState(false)
+  return <>
+    {!geladen && children}
+    <img className="kartenbild" src={'/karten/' + datei + '.png'} alt=""
+      draggable={false} onLoad={() => setGeladen(true)} hidden={!geladen} />
+  </>
+}
+
 function Spielkarte({
   karte,
   verdeckt = false,
@@ -86,11 +96,13 @@ function Spielkarte({
   if (verdeckt) {
     return (
       <div className="spielkarte rueckseite" aria-label="Verdeckte Karte">
-        <div className="kartenmuster">
-          <span>✦</span>
-          <span>✦</span>
-          <span>✦</span>
-        </div>
+        <Kartenbild datei="Rueckseite">
+          <div className="kartenmuster">
+            <span>✦</span>
+            <span>✦</span>
+            <span>✦</span>
+          </div>
+        </Kartenbild>
       </div>
     )
   }
@@ -112,17 +124,19 @@ function Spielkarte({
       onDragStart={onDragStart}
       onDragEnd={onDragEnd}
     >
-      <div className="karten-ecke oben-links">
-        <strong>{karte.name}</strong>
-        <span><Kartenzeichen farbe={farbe} /></span>
-      </div>
+      <Kartenbild key={karte.id} datei={farbe + '-' + karte.name}>
+        <div className="karten-ecke oben-links">
+          <strong>{karte.name}</strong>
+          <span><Kartenzeichen farbe={farbe} /></span>
+        </div>
 
-      <div className="kartenzeichen"><Kartenzeichen farbe={farbe} /></div>
+        <div className="kartenzeichen"><Kartenzeichen farbe={farbe} /></div>
 
-      <div className="karten-ecke unten-rechts">
-        <strong>{karte.name}</strong>
-        <span><Kartenzeichen farbe={farbe} /></span>
-      </div>
+        <div className="karten-ecke unten-rechts">
+          <strong>{karte.name}</strong>
+          <span><Kartenzeichen farbe={farbe} /></span>
+        </div>
+      </Kartenbild>
     </button>
   )
 }

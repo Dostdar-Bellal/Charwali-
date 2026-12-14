@@ -1241,7 +1241,7 @@ css
 
 .verteil-karte .spielkarte {
   width: 36px;
-  height: 44px;
+  height: 52.5px;
   min-width: 0;
   min-height: 0;
 }
@@ -1695,4 +1695,29 @@ css
   .ziehbereich .ziehkarte .karten-symbol { width: .60em; height: .60em; }
   .ziehbereich .ziehkarte > strong, .ziehkarte .gewinner-markierung { padding-inline: 1px; }
   .ziehkarte .gewinner-markierung { font-size: 10px; }
+}
+
+/* Abmessungen der freigegebenen Druckvorlage, auch in kleinen Packs. */
+.charwali .spielkarte:is(.vorderseite, .rueckseite) {
+  height: auto;
+  aspect-ratio: 48 / 70;
+  padding: 0;
+  border: none;
+  border-radius: 6% / 4.1%;
+  background: white;
+}
+.spielkarte .kartenbild {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.spielkarte:not(.gewinner-pack .spielkarte) {
+  box-shadow: 0 4px 8px #0005, 0 1px 2px #0004;
+}
+@media (max-width: 750px) {
+  .spielkarte:not(.gewinner-pack .spielkarte) {
+    box-shadow: 0 2px 3px #0005;
+  }
 }

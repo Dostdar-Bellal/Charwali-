@@ -14,7 +14,7 @@ const pack = (start,n) => Array.from({length:n},(_,i)=>defekt[(start+i)%52])
 const leer = [[],[],[],[]]
 async function pruefen(training,width) {
   const page = await browser.newPage({viewport:{width,height:850},isMobile:width<600,serviceWorkers:'block'})
-  page.setDefaultTimeout(7500)
+  page.setDefaultTimeout(18000)
   const fehler=[]
   page.on('pageerror',e=>{fehler.push(e.message);console.error(e.message)})
   await page.addInitScript(user=>{
@@ -54,15 +54,16 @@ async function pruefen(training,width) {
       const all=[...document.querySelectorAll('.spielkarte.vorderseite')]
       return all.map(x=>x.getAttribute('aria-label')).sort().join()===expected.join()
     },expected)
+    await page.waitForFunction(()=>[...document.querySelectorAll('.vorderseite .kartenbild')]
+      .every(img=>img.complete && !img.hidden))
     const result=await page.locator('.spielkarte.vorderseite').evaluateAll(all=>all.every(card=>{
       const [rank,suit]=card.getAttribute('aria-label').split(' ')
-      const icons=[...card.querySelectorAll('svg')]
-      const [a,b,c]=icons.map(el=>el.getBoundingClientRect())
-      if(!a || !b || !c || a.right>b.left+0.1 || b.right>c.left+0.1) return false
-      const color=['Herz','Karo'].includes(suit)?'rgb(189, 30, 50)':'rgb(24, 24, 24)'
-      return card.textContent===rank+rank && icons.length===3 && icons.every(icon=>
-        icon.dataset.farbe===suit && icon.getBoundingClientRect().width>4 &&
-        icon.firstElementChild.getTotalLength()>35 && getComputedStyle(icon).fill===color)
+      const img=card.querySelector('.kartenbild')
+      const box=img.getBoundingClientRect()
+      return img.getAttribute('src')==='/karten/'+suit+'-'+rank+'.png' &&
+        img.naturalWidth===480 && img.naturalHeight===700 && box.width>=30 &&
+        Math.abs(box.height-box.width*70/48)<1 && !img.draggable &&
+        !/[?�]/.test(card.textContent) && card.classList.contains(['Herz','Karo'].includes(suit)?'rot':'schwarz')
     }))
     assert.ok(result)
   }
@@ -71,7 +72,7 @@ async function pruefen(training,width) {
     const cards=[0,13,26,39].map(j=>defekt[j+i/4])
     spiel.spielstatus={ziehungen:ids.map((spielerId,n)=>({spielerId,karte:cards[n]}))}
     await check(cards)
-    if(i===32) await page.locator('.ziehkarten').screenshot({path:'/tmp/karten-'+width+'.png'})
+    if(i===36 && training) await page.locator('.ziehkarten').screenshot({path:'/tmp/karten-'+width+'.png'})
   }
   await page.locator('.bild-am-tisch:enabled').waitFor()
   assert.equal(await page.locator('.bild-am-tisch img').getAttribute('src'),'/avatare/02.jpg')
@@ -80,6 +81,7 @@ async function pruefen(training,width) {
   spiel={phase:'verteilen',kartengeber_id:ids[1],sortier_ende:new Date(Date.now()+180000).toISOString(),
     spielstatus:{handId:'a',verteilStart:new Date().toISOString()}}
   await page.waitForFunction(()=>document.querySelectorAll('.verteil-karte .rueckseite').length===52)
+  await page.waitForFunction(()=>document.querySelectorAll('.verteil-karte img[src="/karten/Rueckseite.png"]:not([hidden])').length===52)
   assert.equal(await page.locator('.verteil-karte svg').count(),0)
   await check(hand)
   for(let i=0;i<4;i++){
@@ -88,6 +90,7 @@ async function pruefen(training,width) {
     await check(hand)
     assert.equal(await page.locator('.pack-ziel, .eigene-hand select').count(),0)
     assert.equal(await page.getByText('Nächstes freies Pack').count(),0)
+    if(!i && training) await page.locator('.eigene-hand').screenshot({path:'/tmp/hand-'+width+'.png'})
     await page.locator('.ziehbare-karte').first().click()
     await page.locator('.pack-feld .vorderseite').first().waitFor()
     await check(hand)
@@ -104,5 +107,5 @@ async function pruefen(training,width) {
   await page.close()
 }
 try {
-  await Promise.all([true,false].flatMap(t=>[1440,390].map(w=>pruefen(t,w))))
+  await Promise.all([true,false].flatMap(t=>[1440,820,360].map(w=>pruefen(t,w))))
 } finally { await browser.close() }

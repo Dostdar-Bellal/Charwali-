@@ -1,3 +1,4 @@
+import {en,Icon} from './LobbyUI.jsx'
 import { useEffect, useRef, useState } from 'react'
 import { supabase } from './supabaseClient.js'
 import KostenloseToken from './KostenloseToken.jsx'
@@ -44,13 +45,16 @@ function Administration({ benutzerId, schliessen }) {
 
   useEffect(() => {
     let aktiv = true
-    supabase.rpc('charwali_administration', { p_seite: seite }).then(({ data, error }) => {
-      if (aktiv) setAnsicht({ seite, data, error })
+    Promise.all([
+      supabase.rpc('charwali_administration', { p_seite: seite }),
+      supabase.rpc('charwali_spielstatistik'),
+    ]).then(([{ data, error }, statistik]) => {
+      if (aktiv) setAnsicht({ seite, data, error, statistik: statistik.data })
     })
     return () => { aktiv = false }
   }, [seite])
 
-  const { data, error } = ansicht?.seite === seite ? ansicht : {}
+  const { data, error, statistik } = ansicht?.seite === seite ? ansicht : {}
   const zeilen = data ? [{ nummer: 'Alle Tische', ...data }, ...data.tische] : []
 
   return (
@@ -72,6 +76,12 @@ function Administration({ benutzerId, schliessen }) {
         </form>
         <p>Der Anzeigename wird für dieses Konto in diesem Browser gespeichert.</p>
         {speicherfehler && <p role="alert">Der Anzeigename konnte nicht gespeichert werden.</p>}
+        <h4>Online-Spieltische</h4>
+        {statistik ? <>
+          <p>Aktive Menschen (30 s) · {statistik.menschen} | Computer am Tisch · {statistik.computer} | Laufende Spiele · {statistik.laufend}</p>
+          <p>Abgeschlossen seit Einführung des Autostarts · {statistik.gesamt}</p>
+          <p>Bei Spielende nur Menschen · {statistik.rein} | Mit Computer · {statistik.gemischt}</p>
+        </> : <p>Spielstatistik derzeit nicht verfügbar.</p>}
         <h4>Einnahmen aus der Spielgebühr von 5 %</h4>
         <p>Alle Beträge in Token. Berichtszeitzone Europa/Berlin.</p>
         <div className="lobby-extra-tabelle" tabIndex={0} role="region" aria-label="Einnahmen je Tisch">
@@ -294,7 +304,7 @@ function Gluecksrad({ bonus, schliessen, guthabenAktualisieren }) {
   )
 }
 
-export default function LobbyExtras({ videoWiedergabe, benutzerId, guthabenAktualisieren, token }) {
+export default function LobbyExtras({ videoWiedergabe, benutzerId, guthabenAktualisieren, children }) {
   const [admin, setAdmin] = useState(false)
   const [offen, setOffen] = useState(null)
   const [bonusVerbraucht, setBonusVerbraucht] = useState(false)
@@ -314,25 +324,20 @@ export default function LobbyExtras({ videoWiedergabe, benutzerId, guthabenAktua
     }} />
 
   return (
-    <>
-      <p>Dein Guthaben: {token ?? '–'} Token</p>
-      {Number(token) === 0 && token != null && <p role="status">
-        Du hast 0 Token. <a href="#kostenlose-token">Kostenlose Token verdienen</a>
-      </p>}
-      <div className="lobby-extra-aktionen">
-        <button type="button" onClick={() => setOffen(offen === 'feedback' ? null : 'feedback')}
-          aria-expanded={offen === 'feedback'}>Lob, Kritik und Vorschläge</button>
-        {admin && <button type="button" onClick={() => setOffen('admin')}
-          aria-expanded={offen === 'admin'}>Administration</button>}
-      </div>
-      {offen === 'feedback' && <LobbyFeedback />}
-      {admin && offen === 'admin' && <>
+    <div className="kurz">
+      {admin && <button className="breit" onClick={()=>setOffen(offen==='admin'?null:'admin')} aria-expanded={offen==='admin'}><Icon id="admin"/>Administrator</button>}
+      {admin && offen === 'admin' && <div className="breit">
         <Administration benutzerId={benutzerId} schliessen={() => setOffen(null)} />
         <FeedbackAdministration />
         <AnzeigenVerwaltung />
-      </>}
-      <KostenloseToken videoWiedergabe={videoWiedergabe} kostenlosOeffnen={() => setOffen('rad')} kostenlosesRad={offen === 'rad' && rad}
-        bonusOeffnen={() => setOffen('bonus')} bonusRad={offen === 'bonus' && rad} bonusVerbraucht={bonusVerbraucht} />
-    </>
+      </div>}
+      <KostenloseToken videoWiedergabe={videoWiedergabe} kostenlosOeffnen={() => setOffen(offen==='rad'?null:'rad')} kostenlosesRad={offen === 'rad' && rad}
+        bonusOeffnen={() => setOffen('bonus')} bonusRad={offen === 'bonus' && rad} bonusVerbraucht={bonusVerbraucht}
+        offen={offen} wechseln={setOffen} />
+      <button onClick={()=>setOffen(offen==='code'?null:'code')} aria-expanded={offen==='code'}><Icon id="code"/>{en?'Invite code':'Einladungscode'}</button>
+      <button onClick={()=>setOffen(offen==='feedback'?null:'feedback')} aria-expanded={offen==='feedback'}><Icon id="chat"/>{en?'Feedback':'Lob und Kritik'}</button>
+      {offen==='code' && <div className="breit">{children}</div>}
+      {offen==='feedback' && <div className="breit"><LobbyFeedback /></div>}
+    </div>
   )
 }

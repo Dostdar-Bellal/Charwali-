@@ -1,3 +1,5 @@
+import {Icon,en} from './LobbyUI.jsx'
+import './kompakt.css'
 import Spielabbruch from './Spielabbruch.jsx'
 import { kartenfarbe } from './kartenfarbe.js'
 import { Kartenzeichen } from './Kartenzeichen.jsx'
@@ -50,7 +52,7 @@ function tischAuswahl(tisch) {
 const sitzNamen = ['Rechter Spieler', 'Mittlerer Spieler', 'Linker Spieler', 'Du']
 const leerePacks = () => [[], [], [], []]
 const verdeckteKarten = Array.from({ length: 3 }, (_, id) => ({ id }))
-const sitzSpalten = 'platz_nummer, spieler_id, spieler_name, status, bereit, eintrittsnummer'
+const sitzSpalten = 'platz_nummer, spieler_id, spieler_name, status, bereit, eintrittsnummer, computer'
 const pollIntervall = 2500
 const anzeigedauerLetzteRunde = 5000
 const kartenIntervall = 100
@@ -378,7 +380,6 @@ function Charwali({ benutzer, konto, merkWunsch }) {
   const nameFuer = (id) => anzeigename(onlineSpiel?.spielstatus?.spielerNamen?.[id] ||
     sitze.find((platz) => platz.spieler_id === id)?.spieler_name || 'Spieler')
   const kartengeber = onlineSpiel?.kartengeber_id ? nameFuer(onlineSpiel.kartengeber_id) : null
-  const istKartengeber = eigenerSitz >= 0 && onlineSpiel?.kartengeber_id === benutzerId
 
   const status = onlineSpiel?.spielstatus ?? {}
   const revision = status.revision
@@ -424,13 +425,20 @@ function Charwali({ benutzer, konto, merkWunsch }) {
   })
   const rueckmeldungen = training ? null : status.rueckmeldungen
   const rueckmeldungOffen = Boolean(rueckmeldungen && Object.keys(rueckmeldungen).length)
+  const gemischterTisch = !training && sitze.some((platz) => platz.computer)
+  const menschenAmTisch = sitze.filter((platz) => platz.spieler_id && !platz.computer)
+  const suchtErsatz = !training && sitze.some(p => p.computer && p.spieler_name === 'Ersatz gesucht')
+  const startPausiert = status.startRest != null
+  const ersterMensch = [...menschenAmTisch].sort((a,b) =>
+    (a.eintrittsnummer ?? Infinity) - (b.eintrittsnummer ?? Infinity) || a.platz_nummer - b.platz_nummer)[0]
   const andereStimmen = sitze.filter(({ spieler_id }) =>
     spieler_id && spieler_id !== letzterGewinner && weiterIds.includes(spieler_id)).length
   const kannWeiterspielen = training
     ? sitze.every((platz) => platz.bereit) && !weiterIds.includes(benutzerId)
     : Boolean(!rueckmeldungOffen && handId && letzterGewinner && sitze.length === 4 &&
     sitze.every((platz) => platz.spieler_id) && eigenerSitz >= 0 &&
-    (benutzerId === letzterGewinner ? andereStimmen === 3 : !weiterIds.includes(benutzerId)))
+    (gemischterTisch ? !weiterIds.includes(benutzerId)
+      : benutzerId === letzterGewinner ? andereStimmen === 3 : !weiterIds.includes(benutzerId)))
   const naechsterAufdecker = aufdeckReihenfolge[aufdeckPosition]
   const naechsteRundeAb = status.rundeStartetAm
   const rundenPause = phase === 'runde' && aufdeckPosition === 0 &&
@@ -452,10 +460,6 @@ function Charwali({ benutzer, konto, merkWunsch }) {
     ?? (phase === 'vierling' ? 4 * status.einsatzProSpieler : status.einsatzProSpieler)
   const zeigtSpielgebuehr = status.gebuehrProzent != null &&
     (phase === 'bereit' || phase === 'neuerGeber' || phase === 'gezogen' || animationLaeuft)
-  const alleBereit = sitze.length === 4 && sitze.every((platz) => platz.spieler_id && platz.bereit)
-  const ersterSpieler = sitze.filter((platz) => platz.spieler_id && platz.eintrittsnummer != null)
-    .sort((a, b) => a.eintrittsnummer - b.eintrittsnummer)[0]?.spieler_id
-  const kannZiehen = alleBereit && !geberAnzeigeId && ersterSpieler === benutzerId
   const aufdeckenBis = training ? null : status.aufdeckenBis
   const serverJetzt = serveruhr ? serveruhr.zeit + (uhrzeit - serveruhr.lokal) : uhrzeit
   const bleibt = (frist) => Math.max(0, Math.ceil((Date.parse(frist) - serverJetzt) / 1000)) || 0
@@ -466,12 +470,12 @@ function Charwali({ benutzer, konto, merkWunsch }) {
   const verwarnungZeit = training ? null : status.letzteVerwarnung?.zeit
 
   useEffect(() => {
-    if (!aufdeckenBis && !rueckmeldungOffen) return
+    if (!aufdeckenBis && !rueckmeldungOffen && !status.startBis) return
     const aktualisiereZeit = () => setUhrzeit(Date.now())
     const timer = setInterval(aktualisiereZeit, 100)
     aktualisiereZeit()
     return () => clearInterval(timer)
-  }, [aufdeckenBis, rueckmeldungOffen])
+  }, [aufdeckenBis, rueckmeldungOffen, status.startBis])
 
   useEffect(() => {
     const vorher = letzterAufdeckton.current
@@ -552,6 +556,25 @@ function Charwali({ benutzer, konto, merkWunsch }) {
           const inAufdeckung = spiel.data?.phase === 'runde'
           const jetzt = Number.isFinite(zeit) ? zeit : Date.now()
           kurzeAbfrage = inAufdeckung || fristen.length > 0 || ersatzOffen || spiel.data?.phase === 'verteilen'
+          const computerAmTisch = plaetze.data?.some((platz) => platz.computer)
+          const startet = ['bereit','warten','neuerGeber'].includes(spiel.data?.phase) || !spiel.data
+          const faellig = spiel.data?.spielstatus?.startRest == null &&
+            (!spiel.data?.spielstatus?.startBis || jetzt >= Date.parse(spiel.data.spielstatus.startBis))
+          kurzeAbfrage ||= startet && (spiel.data?.spielstatus?.handId ||
+            (spiel.data?.spielstatus?.startBis && Date.parse(spiel.data.spielstatus.startBis) - jetzt < 3000))
+          const computerZug = (startet && faellig) || computerAmTisch && (
+            plaetze.data.some(p => p.computer && p.spieler_name === 'Ersatz gesucht') ||
+            ['verteilen', 'neuerGeber'].includes(spiel.data?.phase) ||
+            (inAufdeckung && plaetze.data.some((platz) => platz.computer &&
+              platz.spieler_id === spiel.data.spielstatus?.aufdeckReihenfolge?.[spiel.data.spielstatus?.aufdeckPosition]))
+          )
+          if (sitztHier && computerZug) {
+            const { error: startFehler } = await supabase.rpc('charwali_spiel_aktion', {
+              p_tisch_id: id, p_revision: null, p_aktion: 'computer_pruefen', p_argumente: {},
+            })
+            if (aktiv && startFehler) setMeldung(startFehler.message)
+            if (!aktiv) return
+          }
           if (sitztHier && (inAufdeckung || fristen.length > 0 || ersatzOffen)) {
             const frist = Date.parse(spiel.data.spielstatus.aufdeckenBis)
             if ((inAufdeckung && (!frist || jetzt >= frist)) || ersatzOffen ||
@@ -820,20 +843,7 @@ const eigenesProfilfoto = profil?.id === benutzerId ? profil?.profilfoto : null
 const spielerFotos = sichtbareSitze.map((sitz) =>
   sitz.spieler_id && (sitz.spieler_id === benutzerId ? eigenesProfilfoto : sitz.profilfoto))
 
-async function profilfotoSpeichern(profilfoto) {
-  const { data: { session }, error: sitzungsfehler } = await supabase.auth.getSession()
-  if (sitzungsfehler || session?.user?.id !== benutzerId) {
-    throw new Error('Die Anmeldung hat sich geändert. Bitte versuche es erneut.')
-  }
-  // Ein späterer Sitzungswechsel darf diesen Schreibzugriff keinem anderen Konto zuordnen.
-  const { error } = await supabase.rpc('charwali_profilfoto_speichern', { p_foto: profilfoto })
-    .setHeader('Authorization', 'Bearer ' + session.access_token)
-  if (error) throw error
-  profilAbruf.current += 1
-  setProfil((bisher) => bisher?.id === benutzerId ? { ...bisher, profilfoto } : bisher)
-  setMeldung(profilfoto ? 'Dein Profilfoto wurde gespeichert.' : 'Dein Profilfoto wurde entfernt.')
-}
-
+const [fotoVorAnmeldung, setFotoVorAnmeldung] = useState(undefined)
 const [authLaden, setAuthLaden] = useState(false)
 const [volljaehrig, setVolljaehrig] = useState(false)
 const [bedingungenAkzeptiert, setBedingungenAkzeptiert] = useState(false)
@@ -1015,6 +1025,11 @@ const anmelden = async (event) => {
       return
     }
     uebernommen = true
+    if (fotoVorAnmeldung !== undefined && hilfe.bekannt && adresse === hilfe.adresse.trim()) {
+      const { error: fotofehler } = await supabase.rpc("charwali_profilfoto_speichern", { p_foto: fotoVorAnmeldung }).setHeader("Authorization", "Bearer " + pruefSitzung.access_token)
+      if (fotofehler) setMeldung("Profilbild konnte nicht gespeichert werden.")
+      else setFotoVorAnmeldung(undefined)
+    }
   } catch {
     setAuthMeldung('Die Anmeldung konnte nicht abgeschlossen werden. Bitte versuche es erneut.')
   } finally {
@@ -1127,36 +1142,6 @@ const anmelden = async (event) => {
     })
   }
 
-  function bereitschaftAendern(platz = sitze[eigenerSitz]) {
-    const id = tischId ?? gewählterTisch?.id
-    if (!id || !platz || platz.spieler_id !== benutzerId) return
-
-    return tischAktion(async () => {
-      const { error } = await supabase.from('charwali_sitzplaetze')
-        .update({ bereit: !platz.bereit })
-        .eq('tisch_id', id)
-        .eq('spieler_id', benutzerId)
-        .select('platz_nummer')
-        .single()
-      if (error) {
-        setMeldung('Bereitschaft konnte nicht gespeichert werden: ' + error.message)
-        return
-      }
-      await aktualisieren.current()
-    })
-  }
-
-  function kartenZiehen() {
-    if (phase === 'bereit' && kannZiehen) return spielAktion('ziehen')
-  }
-
-  function kartenVerteilen() {
-    if (istKartengeber && (phase === 'neuerGeber' || phase === 'gezogen' ||
-        (phase === 'bereit' && alleBereit))) {
-      return spielAktion('verteilen')
-    }
-  }
-
   function weiterSpielen() {
     if (spielAbgeschlossen && kannWeiterspielen && einsatzVerfuegbar) {
       return spielAktion('weiterspielen', { handId })
@@ -1176,6 +1161,12 @@ const anmelden = async (event) => {
   }
 
   function neuesSpiel() {
+    if (!training && handId && !spielAbgeschlossen) {
+      if (window.confirm('Tisch verlassen? 30 Sekunden lang kann ein Mensch deine Karten übernehmen, danach spielt ein Computer. Der Einsatz bleibt im Topf. Bereits ausgezahlte Gewinne bleiben dir erhalten. Noch nicht ausgezahlte Gewinne gehen bei Gewinn an den Ersatz.')) {
+        return spielAktion('verlassen', {}, tischZuruecksetzen)
+      }
+      return
+    }
     if (spielAbgeschlossen || phase === 'trainingWarten' || (phase === 'bereit' && !handId)) {
       return spielAktion('verlassen', {}, tischZuruecksetzen)
     }
@@ -1208,13 +1199,27 @@ const anmelden = async (event) => {
     })
   }
 
-  function spielBetreten() {
-    if (!gewählterTisch || !benutzerId) return
+  function ersatzUebernehmen(tisch) {
+    return tischAktion(async () => {
+      const { data, error } = await supabase.rpc('charwali_ersatz_sofort', { ziel: tisch.id })
+      if (error || !data?.[0]?.tisch_id) {
+        setMeldung(error?.message ?? 'Dieser Platz ist bereits vergeben.')
+        return
+      }
+      gespeicherterTisch(benutzerId, tisch.id)
+      setGewählterTisch(tischAuswahl(tisch))
+      setTischId(tisch.id)
+      setMeldung('Platz übernommen. Ein laufender Einsatz bleibt im Topf.')
+    })
+  }
+
+  function spielBetreten(auswahl = gewählterTisch) {
+    if (!auswahl || !benutzerId) return
     kartentonAktivieren()
     return tischAktion(async () => {
-      const { data, error } = gewählterTisch.einladung
-        ? await supabase.rpc('charwali_tischeinladung_beitreten', { p_code: gewählterTisch.einladung })
-        : await supabase.rpc('charwali_tisch_beitreten', { p_tisch_nummer: gewählterTisch.nummer })
+      const { data, error } = auswahl.einladung
+        ? await supabase.rpc('charwali_tischeinladung_beitreten', { p_code: auswahl.einladung })
+        : await supabase.rpc('charwali_tisch_beitreten', { p_tisch_nummer: auswahl.nummer })
       const platz = data?.[0]
       if (error || !platz?.tisch_id) {
         if (error?.message === wartungsmeldung || error?.code === 'P0002') tischZuruecksetzen()
@@ -1223,8 +1228,9 @@ const anmelden = async (event) => {
       }
 
       gespeicherterTisch(benutzerId, platz.tisch_id)
+      setGewählterTisch(auswahl)
       setTischId(platz.tisch_id)
-      if (gewählterTisch.einladung) {
+      if (auswahl.einladung) {
         setEinladungscode(null)
         setEinladungsTisch(null)
         const url = new URL(location.href)
@@ -1232,7 +1238,7 @@ const anmelden = async (event) => {
         history.replaceState(history.state, '', url)
       }
       spieleCharwaliTon('eroeffnung')
-      setMeldung(`Du sitzt an Tisch ${gewaehlteKennung}, Platz ${platz.platz_nummer}.`)
+      setMeldung(`Du sitzt an Tisch ${auswahl.kennung ?? auswahl.nummer}, Platz ${platz.platz_nummer}.`)
     })
   }
 
@@ -1502,8 +1508,14 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
   }
 
   return (
-    <main className="charwali">
-      <header className="kopf">
+    <main className={benutzerId && !gewählterTisch && !tischId && !training ? "charwali kompakt" : "charwali"}>
+      {benutzerId && !tischGewählt && !gewählterTisch && !training ? (
+        <div className="portrait">
+          <Profilbild foto={eigenesProfilfoto} eigenes />
+          <div className="portrait-name"><Spielername>{registrierterSpielername}</Spielername>{profil?.land_code && <span className="portrait-land"><Landesflagge code={profil.land_code} />{profil.land_code.toUpperCase()}</span>}</div>
+          <button type="button" onClick={abmelden} disabled={beschaeftigt}>Abmelden</button>
+        </div>
+      ) : <header className="kopf">
         {!tischGewählt ? <div className="markenlogo">
           <img src="/logo-192.png" width="192" height="192" alt="" />
         </div> : <div className="deko-linie">
@@ -1514,7 +1526,7 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
         </div>}
         <h1>CHARWALI</h1>
         {!tischGewählt && <Installation />}
-     </header>
+     </header>}
      {benutzerId && <LobbyMusik key={benutzerId} benutzerId={benutzerId}
        sichtbar={!tischGewählt} videoLaeuft={videoLaeuft} />}
 
@@ -1523,7 +1535,8 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
     {!benutzer && (
       <section className="anmeldung">
         <h2>{registrierungOffen ? 'Spielerkonto registrieren' : 'Spieler-Anmeldung'}</h2>
-        {hilfe.bekannt && <Profilbild foto={letzterSpieler.foto} eigenes />}
+        {hilfe.bekannt && <><Profilbild foto={fotoVorAnmeldung !== undefined ? fotoVorAnmeldung : letzterSpieler.foto} eigenes />
+<Bildauswahl foto={fotoVorAnmeldung !== undefined ? fotoVorAnmeldung : letzterSpieler.foto} gesperrt={authLaden} speichern={async (foto) => setFotoVorAnmeldung(foto)} /></>}
         {!registrierungOffen && !hilfe.anderes && letzterSpieler && (hilfe.bekannt || !hilfe.adresse) && (
           <p className="letztes-profil">Zuletzt angemeldet als: <Spielername>{letzterSpieler.name}</Spielername></p>
         )}
@@ -1572,9 +1585,10 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
             {registrierungOffen ? 'Registrieren' : 'Anmelden'}
           </button>
         </form>
-        {!registrierungOffen && !hilfe.bekannt && <KontoKontakt />}
+        {!registrierungOffen && !hilfe.bekannt && <div className="konto-kontakt"><KontoKontakt /></div>}
         {!registrierungOffen && !hilfe.kompakt && <PasswortVergessen key={String(hilfe.anderes)} anmeldeEmail={hilfe.adresse} />}
         {hilfe.bekannt ? <button className="konto-wechsel" type="button" disabled={authLaden} onClick={() => {
+          setFotoVorAnmeldung(undefined)
           merkWunsch.current = null
           hilfe.wechseln()
           setAnmeldeName('')
@@ -1593,14 +1607,14 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
       </section>
     )}
 
-    <section className="spielehalle">
+    <section className="spielehalle" hidden={!benutzerId}>
       <h2 className="gold-ueberschrift">CHARWALI SPIELEHALLE</h2>
-      {benutzerId && <RechtLinks bezeichnung="Rechtliche Informationen in der Spielehalle" />}
+      
       {benutzer && authMeldung && <p role="status">{authMeldung}</p>}
       {benutzerId && ungueltigerEinladungscode && <p role="status">Der Einladungscode ist ungültig.</p>}
       {meldung && <p role="status">{meldung}</p>}
 
-      {benutzer && (
+      {benutzer && gewählterTisch && (
   <>
     <div style={{ textAlign: 'center', fontWeight: 'bold', margin: '10px 0' }}>
       {registrierterSpielername && <>Angemeldet als: <Spielername>{registrierterSpielername}</Spielername></>}
@@ -1642,14 +1656,12 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
       )
     )}
     {!gewählterTisch && hatSitz === false && !profilEntwurf && konto && <>
-      <button type="button" disabled={beschaeftigt || konto.wartet} onClick={konto.deaktivieren}>Konto deaktivieren</button>
+      <button className="konto-deaktivieren" type="button" disabled={beschaeftigt || konto.wartet} onClick={konto.deaktivieren}>Konto deaktivieren</button>
       {konto.fehler && <p role="alert">{konto.fehler} <button type="button" onClick={konto.aktualisieren}>Kontostatus aktualisieren</button></p>}
     </>}
-    <KontoKontakt />
+    <div className="konto-kontakt"><KontoKontakt /></div>
     <div className="lobby-profilfoto" style={{ textAlign: 'center', margin: '15px 0' }}>
       <Profilbild key={eigenesProfilfoto} foto={eigenesProfilfoto} eigenes />
-      <Bildauswahl key={benutzerId} foto={eigenesProfilfoto} gesperrt={beschaeftigt || profil?.id !== benutzerId}
-        speichern={profilfotoSpeichern} />
     </div>
     <button
   type="button"
@@ -1663,18 +1675,7 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
 )}
       {!gewählterTisch ? (
   <>
-    {benutzerId && <LobbyExtras key={benutzerId} benutzerId={benutzerId} token={token} videoWiedergabe={setVideoLaeuft}
-      guthabenAktualisieren={() => setGuthabenVersion((version) => version + 1)} />}
-    {benutzerId && !profilEntwurf && <TrainingAuswahl rest={trainingsstand?.rest}
-      beschaeftigt={beschaeftigt} fehler={trainingFehler}
-      starten={(anzahl) => trainingOeffnen('erstellen', null, anzahl)}
-      beitreten={(code) => trainingOeffnen('beitreten', code, null)} />}
-    {benutzerId && <EinladungEingeben oeffnen={(code) => {
-      setMeldung('')
-      setEinladungscode(code)
-    }} />}
-    <h3>Wähle deinen Spieltisch</h3>
-
+    <div className="auswahl"><strong><Icon id="tables"/>{en?'Tables':'Tischauswahl'}</strong><b>{token ?? '–'} Token</b></div>
     <div className="lobby-einsatzgruppen">
       {tischEinsaetze.map((einsatz) => (
         <section className="lobby-einsatzgruppe" key={einsatz} aria-labelledby={`einsatz-${einsatz}`}>
@@ -1688,12 +1689,11 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
               <div className={"lobby-tischzeile" + (ersatzGesucht ? " ersatz-gesucht" : "")} key={tisch.id}>
                 <button
                   type="button"
-                  disabled={!benutzerId || wartung || Boolean(profilEntwurf)}
+                  disabled={!benutzerId || beschaeftigt || wartung || Boolean(profilEntwurf)}
                   aria-describedby={`tischbelegung-${tisch.tisch_nummer}`}
                   onClick={() => {
                     if (wartung) return
-                    setGewählterTisch(tischAuswahl(tisch))
-                    setMeldung(`Tisch ${kennung} ausgewählt.`)
+                    spielBetreten(tischAuswahl(tisch))
                   }}
                 >
                   Tisch {kennung}
@@ -1703,6 +1703,17 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
                   className={`tischbelegung ${freiGesperrt ? '' : belegungsFarbe[anzahl] ?? ''}`}>
                   {reserviert > 0 ? `${besetzt} besetzt, ${reserviert} reserviert` : freiGesperrt ? 'Gesperrt' : belegungsText[anzahl] ?? '–'}
                 </span>
+                 {tisch.suche_bis && !wartung && (
+                  <div className="ersatzaufruf">
+                    <strong>Ersatz gesucht · 30 Sekunden Vorrang</strong>
+                    <span>Laufende Hand übernehmen, ohne den Einsatz erneut zu zahlen. Nächste Hand regulär.</span>
+                    <button type="button" disabled={!benutzerId || beschaeftigt || hatSitz || Boolean(profilEntwurf)}
+                      onClick={() => ersatzUebernehmen(tisch)}>Platz übernehmen</button>
+                  </div>
+                )}
+                {!tisch.suche_bis && tisch.computerplaetze > 0 && !wartung && (
+                  <span>{tisch.computerplaetze} Computer – nach Spielende übernehmbar</span>
+                )}
                 {(ersatzGesucht > 0 || tisch.vorgemerkt) && !wartung && (
                   <div className="ersatzaufruf">
                     {tisch.vorgemerkt ? (
@@ -1733,6 +1744,19 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
         </section>
       ))}
     </div>
+    {benutzerId && !profilEntwurf && <TrainingAuswahl rest={trainingsstand?.rest}
+      beschaeftigt={beschaeftigt} fehler={trainingFehler}
+      starten={(anzahl) => trainingOeffnen('erstellen', null, anzahl)}
+      beitreten={(code) => trainingOeffnen('beitreten', code, null)} />}
+    <LobbyExtras key={benutzerId} benutzerId={benutzerId} videoWiedergabe={setVideoLaeuft}
+      guthabenAktualisieren={() => setGuthabenVersion((version) => version + 1)}>
+    {benutzerId && <EinladungEingeben oeffnen={(code) => {
+      setMeldung('')
+      setEinladungscode(code)
+    }} />}
+
+    </LobbyExtras>
+<footer><RechtLinks bezeichnung="Rechtliche Informationen in der Spielehalle" /></footer>
   </>
 ) : (
   <div className="lobby-tisch">
@@ -1760,39 +1784,18 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
     <span>Platz {platz.platz_nummer}</span>
 
     <strong>
-      {platz.spieler_id && <Profilbild klein foto={platz.spieler_id === benutzerId ? eigenesProfilfoto : platz.profilfoto} />}
+      {platz.spieler_id && !(platz.computer && platz.spieler_name === 'Ersatz gesucht') && <Profilbild klein computer={platz.computer === true} foto={platz.spieler_id === benutzerId ? eigenesProfilfoto : platz.profilfoto} />}
       <Spielername>{platz.spieler_name || 'Noch frei'}</Spielername>{' '}<Landesflagge code={platz.land_code} />
     </strong>
 
     <span>
-      {platz.spieler_id ? '🟢 Besetzt' : '⚪ Frei'}
+      {platz.computer && platz.spieler_name === 'Ersatz gesucht' ? '⏳ 30 Sekunden Vorrang' : platz.computer ? 'Computerspieler' : platz.spieler_id ? '🟢 Besetzt' : '⚪ Frei'}
     </span>
 
-    {platz.spieler_id && (
-  <span>
-    {platz.bereit ? '✅ Bereit' : '⏳ Wartet'}
-  </span>
-)}
-    {platz.spieler_id === benutzer?.id && (
-      <button
-        type="button"
-        disabled={beschaeftigt}
-        onClick={() => bereitschaftAendern(platz)}
-      >
-        {platz.bereit ? 'Nicht mehr bereit' : 'Bereit'}
-      </button>
-    )}
   </div>
 ))}</div>
-    <button
-      type="button"
-      disabled={beschaeftigt}
-      onClick={spielBetreten}
-    >
-      Spiel betreten
-    </button>
-
-   
+    {gewählterTisch.einladung && <button type="button" disabled={beschaeftigt}
+      onClick={() => spielBetreten(gewählterTisch)}>Einladung annehmen</button>}
 <button
   type="button"
   disabled={beschaeftigt}
@@ -1814,6 +1817,14 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
 )}
 {tischGewählt && (
   <>
+    {tischId && suchtErsatz && <>
+      <p role="status">{status.suchPause ? `Ersatzsuche pausiert · ${Math.ceil(status.suchRest)} s übrig`
+        : 'Ersatz gesucht · Bis zu 30 Sekunden Vorrang für Menschen.'}</p>
+      {ersterMensch?.spieler_id === benutzerId && (status.suchPause || !status.suchPauseGenutzt) && <button type="button" disabled={beschaeftigt}
+        onClick={() => spielAktion(status.suchPause ? 'suche_fortsetzen' : 'suche_pause')}>
+        {status.suchPause ? 'Fortsetzen' : 'Wartezeit pausieren'}
+      </button>}
+    </>}
     {!training && eigenerSitz >= 0 && (
       <Tischeinladung key={tischId} tisch={{ ...gewählterTisch, kennung: gewaehlteKennung }}
         gesperrt={phase !== 'bereit' || sitze.every((platz) => platz.spieler_id)}
@@ -1860,34 +1871,29 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
     </button>
   </>
 )}
-{phase === 'bereit' && eigenerSitz >= 0 && (
-  <>
-  {!handId && (
-    <button type="button" disabled={beschaeftigt} onClick={neuesSpiel}>
-      Tisch verlassen
-    </button>
-  )}
-  <button type="button" disabled={beschaeftigt} onClick={() => bereitschaftAendern()}>
-    {sitze[eigenerSitz].bereit ? 'Nicht mehr bereit' : 'Bereit'}
-  </button>
-  </>
+{!training && handId && !spielAbgeschlossen && eigenerSitz >= 0 && (
+  (menschenAmTisch.length === 1
+    ? <span>Als letzter Mensch kannst du nach dieser Hand den Tisch verlassen.</span>
+    : <button type="button" disabled={beschaeftigt} onClick={neuesSpiel}>Tisch verlassen</button>)
 )}
-  {phase === 'bereit' && istKartengeber && alleBereit && (
-    <button type="button" disabled={beschaeftigt || !einsatzVerfuegbar}
-      onClick={kartenVerteilen}>
-      Karten verteilen
-    </button>
+{!training && !suchtErsatz && phase === 'bereit' && eigenerSitz >= 0 && !handId && <>
+  <button type="button" disabled={beschaeftigt} onClick={neuesSpiel}>Tisch verlassen</button>
+  {menschenAmTisch.length < 4 && (startPausiert || status.startBis) && (
+    <strong role="timer" dir="ltr" style={{display:'inline-flex',alignItems:'center',gap:6,fontVariantNumeric:'tabular-nums',whiteSpace:'nowrap'}}>
+      {startPausiert ? '⏸' : '⏳'} {startPausiert ? Math.ceil(status.startRest) : bleibt(status.startBis)} s
+      <progress aria-label="Wartezeit" max={30} value={startPausiert ? Math.ceil(status.startRest) : bleibt(status.startBis)} style={{width:'min(20vw,90px)',accentColor:'#ffc94b'}} />
+    </strong>
   )}
-  {phase === 'bereit' && !geberAnzeigeId && (
-    <button
-      type="button"
-      disabled={beschaeftigt || !kannZiehen}
-      onClick={kartenZiehen}
-    >
-      4 Karten ziehen
-    </button>
-  )}
-
+  {ersterMensch?.spieler_id === benutzerId && menschenAmTisch.length < 4 &&
+    (startPausiert || (!status.startPauseGenutzt && bleibt(status.startBis) > 0)) && (
+      <button type="button" disabled={beschaeftigt}
+        onClick={() => spielAktion(startPausiert ? 'start_fortsetzen' : 'start_pause')}>
+        {startPausiert ? 'Fortsetzen' : 'Wartezeit pausieren'}
+      </button>
+    )}
+  {!sitze[eigenerSitz].bereit && <button type="button" disabled={beschaeftigt || !einsatzVerfuegbar}
+    onClick={() => spielAktion('weiterspielen')}>Weiter spielen</button>}
+</>}
   {phase === 'runde' && (
     <button
       type="button"
@@ -1921,7 +1927,9 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
             ? sitze.some((platz) => !platz.bereit)
               ? 'Ein Spieler ist in die Lobby zurückgekehrt.'
               : `${weiterIds.length} von ${trainingsstand.menschen} echten Spielern haben zugestimmt.`
-            : `${andereStimmen} von 3 Spielern haben zugestimmt. Danach bestätigt der Kartengeber.`}</p>
+            : gemischterTisch
+              ? `${menschenAmTisch.filter((platz) => weiterIds.includes(platz.spieler_id)).length} von ${menschenAmTisch.length} menschlichen Spielern haben zugestimmt.`
+              : `${andereStimmen} von 3 Spielern haben zugestimmt. Danach bestätigt der Kartengeber.`}</p>
         )}
         {rueckmeldungOffen && Object.entries(rueckmeldungen).map(([id, frist]) => (
           <div className="rueckmeldung" key={id}>
@@ -1970,18 +1978,6 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
               </div>
             ))}
           </div>
-                   {(phase === 'gezogen' || phase === 'neuerGeber') && (
-                    
-  <button
-  type="button"
-  disabled={beschaeftigt || !istKartengeber}
-  onClick={kartenVerteilen}
-  style={{ opacity: istKartengeber ? 1 : 0.45, cursor: istKartengeber ? 'pointer' : 'not-allowed' }}
->
-  Karten verteilen
-</button>
-)}
-
         </section>
       )}
     {phase !== 'trainingWarten' && <section className={`tisch neuer-tisch ${phase === 'packs' ? 'pack-phase' : ''} ${animationLaeuft ? 'verteil-phase' : ''}`}>
@@ -1999,8 +1995,11 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
 </div>}
 
           <p>
-            {phase === 'bereit' && (sitze.filter((platz) => platz.spieler_id).length < 4
-              ? 'Warte auf Mitspieler' : 'Der Spieltisch ist bereit')}
+            {phase === 'bereit' && <span role="status">{handId ? 'Kartengeber wird ermittelt …'
+              : startPausiert ? `Wartezeit pausiert · ${Math.ceil(status.startRest)} s übrig · Bei 4 Menschen startet das Spiel sofort.`
+              : status.startBis && bleibt(status.startBis) > 0
+                ? `${menschenAmTisch.length} von 4 Menschen · Start in ${bleibt(status.startBis)} s`
+                : sitze.some(p => p.spieler_id && !p.bereit) ? 'Warte auf Zustimmung' : 'Warte auf Spielstart …'}</span>}
             {phase === 'gezogen' && 'Der Kartengeber steht fest'}
             {animationLaeuft && <><Spielername>{kartengeber}</Spielername> verteilt die Karten.</>}
             {phase === 'verteilen' && !animationLaeuft && (eigenePacksFertig
@@ -2041,8 +2040,7 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
            key={index}
 >
   {benutzerId && sichtbareSitze[index]?.spieler_id === benutzerId
-    ? <Bildauswahl key={benutzerId} amTisch foto={eigenesProfilfoto}
-        gesperrt={beschaeftigt || profil?.id !== benutzerId} speichern={profilfotoSpeichern} />
+    ? <Profilbild foto={eigenesProfilfoto} eigenes />
     : <Profilbild foto={spielerFotos[index]} computer={sichtbareSitze[index]?.computer === true} />}
 
    <h3 className={
@@ -2064,14 +2062,6 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
 {phase === 'runde' && aufdeckSekunden > 0 && naechsterAufdecker === sichtbareSitze[index]?.spieler_id &&
   <Aufdeckausschlag sekunden={aufdeckSekunden} />}
             
-      {phase === 'bereit' &&
-  sichtbareSitze[index]?.spieler_id && (
-  <div className="spieler-bereitschaft">
-    {sichtbareSitze[index]?.bereit
-      ? '🟢 Bereit'
-      : '🟡 Wartet'}
-  </div>
-)}     
 <div className="tokenstand">
   <strong>{sichtbareSitze[index]?.computer ? 'Computerspieler' : <>Token: {index === 3 ? token ?? '–' : status.guthaben?.[sichtbareSitze[index]?.spieler_id] ?? '–'}</>}</strong>
   

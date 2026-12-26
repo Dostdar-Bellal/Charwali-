@@ -1,3 +1,4 @@
+import {en,Icon} from './LobbyUI.jsx'
 import { useEffect, useRef, useState } from 'react'
 import { supabase } from './supabaseClient.js'
 
@@ -119,15 +120,15 @@ function Informationsvideo({ bonusVerbraucht, bonusOffen, bonusOeffnen, videoWie
   )
 }
 
-export default function KostenloseToken({ videoWiedergabe, kostenlosOeffnen, kostenlosesRad, bonusOeffnen, bonusRad, bonusVerbraucht }) {
-  return (
-    <section className="lobby-extra" id="kostenlose-token" aria-labelledby="token-titel">
-      <h3 id="token-titel">Kostenlose Token verdienen</h3>
-      <h4>Kostenloses Glücksrad</h4>
-      <p>Alle 12 Stunden ist ein kostenloser Dreh möglich.</p>
-      <button type="button" onClick={kostenlosOeffnen} aria-expanded={Boolean(kostenlosesRad)}>Glücksrad</button>
-      {kostenlosesRad}
-      <h4>Werbevideos</h4>
+export default function KostenloseToken({ videoWiedergabe, kostenlosOeffnen, kostenlosesRad, bonusOeffnen, bonusRad, bonusVerbraucht, offen, wechseln }) {
+
+  const video = offen==='video'||offen==='bonus'
+  return <>
+    <h3 className="breit" id="kostenlose-token">{en?'Free tokens':'Kostenlose Token'}</h3>
+    <button onClick={kostenlosOeffnen} aria-expanded={Boolean(kostenlosesRad)}><Icon id="wheel"/>{en?'Prize wheel':'Glücksrad'}</button>
+    <button onClick={()=>wechseln(offen==='ad'?null:'ad')} aria-expanded={offen==='ad'}><Icon id="ad"/>{en?'Video ad':'Werbevideo'}</button>
+    {kostenlosesRad && <div className="breit">{kostenlosesRad}</div>}
+    {offen==='ad' && <div className="breit">
       <p>Derzeit deaktiviert. Die Teilnahme ist freiwillig und setzt eine bestätigte Wiedergabe durch einen freigegebenen Werbeanbieter voraus.</p>
       <div className="lobby-extra-aktionen">
         <button type="button" disabled aria-describedby="werbetoken-wartezeit">Werbevideo ansehen · 10 Token</button>
@@ -135,9 +136,10 @@ export default function KostenloseToken({ videoWiedergabe, kostenlosOeffnen, kos
       </div>
       <p id="werbetoken-wartezeit">10 Token nach bestätigter Wiedergabe · 15 Minuten Wartezeit</p>
       <p id="werbedreh-wartezeit">Zusätzlicher Glücksraddreh nach bestätigter Wiedergabe · 30 Minuten Wartezeit</p>
-      <Informationsvideo videoWiedergabe={videoWiedergabe} bonusOeffnen={bonusOeffnen} bonusOffen={Boolean(bonusRad)} bonusVerbraucht={bonusVerbraucht} />
-      {bonusRad}
-      <h4>YouTube</h4>
+
+    </div>}
+    <button className="breit" onClick={()=>wechseln(video?null:'video')} aria-expanded={video}><Icon id="video"/>YouTube-Video</button>
+    {video && <div className="breit">
       <div className="lobby-extra-aktionen">
         <a className="charwali-youtube" href="https://youtu.be/f_xEGn9PFEQ"
           target="_blank" rel="noopener noreferrer">Video ansehen</a>
@@ -145,6 +147,8 @@ export default function KostenloseToken({ videoWiedergabe, kostenlosOeffnen, kos
           target="_blank" rel="noopener noreferrer">Kanal abonnieren</a>
       </div>
       <p>Beide Angebote sind freiwillig und unabhängig von Tokenbelohnungen.</p>
-    </section>
-  )
+      <Informationsvideo videoWiedergabe={videoWiedergabe} bonusOeffnen={bonusOeffnen} bonusOffen={Boolean(bonusRad)} bonusVerbraucht={bonusVerbraucht} />
+      {bonusRad}
+    </div>}
+  </>
 }

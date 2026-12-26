@@ -1,3 +1,4 @@
+import {en} from './LobbyUI.jsx'
 import { useEffect, useRef, useState } from 'react'
 import musikUrl from './assets/lobbymusik.mp3'
 
@@ -17,7 +18,6 @@ export default function LobbyMusik({ benutzerId, sichtbar, videoLaeuft }) {
   const schluessel = `charwali-lobbymusik:${benutzerId}`
   const [einstellung, setEinstellung] = useState(() => einstellungLesen(schluessel))
   const [tabSichtbar, setTabSichtbar] = useState(() => !document.hidden)
-  const [spielt, setSpielt] = useState(false)
   const [fehler, setFehler] = useState('')
   const ton = useRef(null)
   const volume = useRef(einstellung.lautstaerke)
@@ -95,7 +95,6 @@ export default function LobbyMusik({ benutzerId, sichtbar, videoLaeuft }) {
       quelle.connect(regler)
       gestartet = kontext.currentTime
       quelle.start(0, audio.position)
-      setSpielt(true)
       await halten
     }
 
@@ -112,42 +111,34 @@ export default function LobbyMusik({ benutzerId, sichtbar, videoLaeuft }) {
         quelle.disconnect()
       }
       sperreFreigeben()
-      setSpielt(false)
     }
   }, [darfSpielen])
 
   function entscheiden(aktiv) {
+    setFehler('')
     if (aktiv) tonFreigeben()
     setEinstellung((wert) => ({ ...wert, aktiv }))
   }
 
+  useEffect(()=>{
+    if(!darfSpielen)return
+    const resume=()=>{if(ton.current?.kontext.state==='suspended') tonFreigeben()}
+    document.addEventListener('pointerdown',resume)
+    document.addEventListener('keydown',resume)
+    return ()=>{
+      document.removeEventListener('pointerdown',resume)
+      document.removeEventListener('keydown',resume)
+    }
+  },[darfSpielen])
+
   if (!sichtbar) return null
   return (
-    <section className="lobbymusik" aria-label="Hintergrundmusik">
-      {einstellung.aktiv === null ? (
-        <>
-          <p>Möchtest du die Hintergrundmusik aktivieren?</p>
-          <button type="button" onClick={() => entscheiden(true)}>Ja, aktivieren</button>
-          <button type="button" onClick={() => entscheiden(false)}>Nein, danke</button>
-        </>
-      ) : (
-        <>
-          <button type="button" aria-pressed={einstellung.aktiv} onClick={() => entscheiden(!einstellung.aktiv)}>
-            {einstellung.aktiv ? 'Hintergrundmusik ausschalten' : 'Hintergrundmusik einschalten'}
-          </button>
-          <label>Lautstärke der Hintergrundmusik
-            <input type="range" min="0" max="1" step="0.05" value={einstellung.lautstaerke}
-              onChange={(event) => {
-                const lautstaerke = Number(event.target.value)
-                setEinstellung((wert) => ({ ...wert, lautstaerke }))
-              }} />
-          </label>
-          {darfSpielen && !spielt && !fehler && (
-            <button type="button" onClick={tonFreigeben}>Hintergrundmusik starten</button>
-          )}
-          {fehler && <p role="status">{fehler}</p>}
-        </>
-      )}
-    </section>
+    <div className="ton">
+      <button type="button" aria-label={en?'Background music':'Hintergrundmusik'} aria-pressed={Boolean(einstellung.aktiv)}
+        onClick={()=>entscheiden(!einstellung.aktiv)}>{einstellung.aktiv?'🔊':'🔇'}</button>
+      {einstellung.aktiv && <input aria-label={en?'Volume':'Lautstärke'} type="range" min="0" max="1" step="0.05" value={einstellung.lautstaerke}
+        onChange={event=>{const lautstaerke=Number(event.target.value); setEinstellung(w=>({...w,lautstaerke}))}}/>}
+      {fehler && <p role="status">{fehler}</p>}
+    </div>
   )
 }

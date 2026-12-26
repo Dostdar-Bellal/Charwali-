@@ -1,3 +1,4 @@
+import OnlineAnzeige from './OnlineAnzeige.jsx'
 import {Icon,en} from './LobbyUI.jsx'
 import './kompakt.css'
 import Spielabbruch from './Spielabbruch.jsx'
@@ -1527,6 +1528,7 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
         <h1>CHARWALI</h1>
         {!tischGewählt && <Installation />}
      </header>}
+     {benutzerId && <OnlineAnzeige key={benutzerId} sichtbar={!tischGewählt && !gewählterTisch} />}
      {benutzerId && <LobbyMusik key={benutzerId} benutzerId={benutzerId}
        sichtbar={!tischGewählt} videoLaeuft={videoLaeuft} />}
 

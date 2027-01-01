@@ -202,6 +202,7 @@ function lesefehler(datensatz, fehler, status) {
 
 export default function App() {
   const merkWunsch = useRef(null)
+  const profilNachLogin = useRef(null)
   const [benutzer, setBenutzer] = useState(null)
   useEffect(() => {
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
@@ -211,14 +212,14 @@ export default function App() {
   }, [])
 
   // Tischdaten und ausstehende Profilantworten gehören jeweils zu einem Konto.
-  if (!benutzer) return <Charwali merkWunsch={merkWunsch} benutzer={null} />
+  if (!benutzer) return <Charwali profilNachLogin={profilNachLogin} merkWunsch={merkWunsch} benutzer={null} />
   return <KontoZugang key={benutzer.id}>
     {(deaktivieren, wartet, fehler, aktualisieren) =>
-      <Charwali merkWunsch={merkWunsch} benutzer={benutzer} konto={{ deaktivieren, wartet, fehler, aktualisieren }} />}
+      <Charwali profilNachLogin={profilNachLogin} merkWunsch={merkWunsch} benutzer={benutzer} konto={{ deaktivieren, wartet, fehler, aktualisieren }} />}
   </KontoZugang>
 }
 
-function Charwali({ benutzer, konto, merkWunsch }) {
+function Charwali({ benutzer, konto, merkWunsch, profilNachLogin }) {
   
   const [sortierteHand, setSortierteHand] = useState([])
   const [packs, setPacks] = useState(leerePacks)
@@ -844,7 +845,9 @@ const eigenesProfilfoto = profil?.id === benutzerId ? profil?.profilfoto : null
 const spielerFotos = sichtbareSitze.map((sitz) =>
   sitz.spieler_id && (sitz.spieler_id === benutzerId ? eigenesProfilfoto : sitz.profilfoto))
 
-const [fotoVorAnmeldung, setFotoVorAnmeldung] = useState(undefined)
+const [profilSchritt, setProfilSchritt] = useState(() => Boolean(benutzerId && profilNachLogin.current === benutzerId && !gespeicherterTisch(benutzerId)))
+const [fotoSpeichert, setFotoSpeichert] = useState(false)
+const fotoSperre = useRef(false)
 const [authLaden, setAuthLaden] = useState(false)
 const [volljaehrig, setVolljaehrig] = useState(false)
 const [bedingungenAkzeptiert, setBedingungenAkzeptiert] = useState(false)
@@ -1020,20 +1023,17 @@ const anmelden = async (event) => {
     }
 
     merkWunsch.current = { adresse: adresse.toLowerCase(), merken: hilfe.merken }
+    profilNachLogin.current = data.user.id
     const { error: sitzungsfehler } = await supabase.auth.setSession(pruefSitzung)
     if (sitzungsfehler) {
       setAuthMeldung('Die Anmeldung konnte nicht abgeschlossen werden. Bitte versuche es erneut.')
       return
     }
     uebernommen = true
-    if (fotoVorAnmeldung !== undefined && hilfe.bekannt && adresse === hilfe.adresse.trim()) {
-      const { error: fotofehler } = await supabase.rpc("charwali_profilfoto_speichern", { p_foto: fotoVorAnmeldung }).setHeader("Authorization", "Bearer " + pruefSitzung.access_token)
-      if (fotofehler) setMeldung("Profilbild konnte nicht gespeichert werden.")
-      else setFotoVorAnmeldung(undefined)
-    }
   } catch {
     setAuthMeldung('Die Anmeldung konnte nicht abgeschlossen werden. Bitte versuche es erneut.')
   } finally {
+    if (!uebernommen) profilNachLogin.current = null
     if (pruefSitzung && !uebernommen) void pruefClient.auth.signOut({ scope: 'local' })
     setAuthLaden(false)
   }
@@ -1045,6 +1045,7 @@ const anmelden = async (event) => {
       setAuthMeldung(error.message)
       return
     }
+    profilNachLogin.current = null
     setGuthaben(null)
     setTische(null)
     setProfil(null)
@@ -1508,6 +1509,39 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
     }
   }
 
+  async function eigenesFotoSpeichern(foto) {
+    if (!benutzerId || profil?.id !== benutzerId || fotoSperre.current) throw new Error('Das Profil ist noch nicht bereit.')
+    fotoSperre.current = true
+    setFotoSpeichert(true)
+    try {
+      const { error } = await supabase.rpc('charwali_profilfoto_speichern', { p_foto: foto })
+      if (error) throw new Error('Profilbild konnte nicht gespeichert werden. Bitte erneut versuchen.')
+      profilAbruf.current += 1
+      setProfil((bisher) => bisher?.id === benutzerId ? { ...bisher, profilfoto: foto } : bisher)
+    } finally {
+      fotoSperre.current = false
+      setFotoSpeichert(false)
+    }
+  }
+
+  if (benutzerId && profilSchritt && !tischGewählt && !gewählterTisch && !training) {
+    return <main className="charwali">
+      <header className="kopf"><h1>CHARWALI</h1></header>
+      <section className="anmeldung">
+        <h2>Spieler-Anmeldung erfolgreich</h2>
+        <p><Spielername>{registrierterSpielername}</Spielername></p>
+        <Profilbild foto={eigenesProfilfoto} eigenes />
+        <Bildauswahl foto={eigenesProfilfoto} gesperrt={profil?.id !== benutzerId || fotoSpeichert} speichern={eigenesFotoSpeichern} />
+        {authMeldung && <p role="status">{authMeldung}</p>}
+        <button type="button" disabled={fotoSpeichert} onClick={() => {
+          profilNachLogin.current = null
+          setProfilSchritt(false)
+        }}>Weiter zur Lobby</button>
+        <button type="button" disabled={fotoSpeichert} onClick={abmelden}>Abmelden</button>
+      </section>
+    </main>
+  }
+
   return (
     <main className={benutzerId && !gewählterTisch && !tischId && !training ? "charwali kompakt" : "charwali"}>
       {benutzerId && !tischGewählt && !gewählterTisch && !training ? (
@@ -1537,8 +1571,6 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
     {!benutzer && (
       <section className="anmeldung">
         <h2>{registrierungOffen ? 'Spielerkonto registrieren' : 'Spieler-Anmeldung'}</h2>
-        {hilfe.bekannt && <><Profilbild foto={fotoVorAnmeldung !== undefined ? fotoVorAnmeldung : letzterSpieler.foto} eigenes />
-<Bildauswahl foto={fotoVorAnmeldung !== undefined ? fotoVorAnmeldung : letzterSpieler.foto} gesperrt={authLaden} speichern={async (foto) => setFotoVorAnmeldung(foto)} /></>}
         {!registrierungOffen && !hilfe.anderes && letzterSpieler && (hilfe.bekannt || !hilfe.adresse) && (
           <p className="letztes-profil">Zuletzt angemeldet als: <Spielername>{letzterSpieler.name}</Spielername></p>
         )}
@@ -1590,7 +1622,6 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
         {!registrierungOffen && !hilfe.bekannt && <div className="konto-kontakt"><KontoKontakt /></div>}
         {!registrierungOffen && !hilfe.kompakt && <PasswortVergessen key={String(hilfe.anderes)} anmeldeEmail={hilfe.adresse} />}
         {hilfe.bekannt ? <button className="konto-wechsel" type="button" disabled={authLaden} onClick={() => {
-          setFotoVorAnmeldung(undefined)
           merkWunsch.current = null
           hilfe.wechseln()
           setAnmeldeName('')

@@ -1056,7 +1056,7 @@ const anmelden = async (event) => {
 
   async function profilSpeichern(event) {
     event.preventDefault()
-    if (!profilEntwurf || tischId || gewählterTisch || hatSitz !== false) return
+    if (!profilEntwurf || !benutzerId || profil?.id !== benutzerId || tischId || gewählterTisch || hatSitz !== false || fotoSperre.current) return
 
     const name = profilEntwurf.spieler_name === profil.spieler_name
       ? profil.spieler_name : nameVorbereiten(profilEntwurf.spieler_name)
@@ -1510,7 +1510,7 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
   }
 
   async function eigenesFotoSpeichern(foto) {
-    if (!benutzerId || profil?.id !== benutzerId || fotoSperre.current) throw new Error('Das Profil ist noch nicht bereit.')
+    if (!benutzerId || profil?.id !== benutzerId || fotoSperre.current || laufendeAktion.current) throw new Error('Das Profil ist noch nicht bereit.')
     fotoSperre.current = true
     setFotoSpeichert(true)
     try {
@@ -1529,15 +1529,47 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
       <header className="kopf"><h1>CHARWALI</h1></header>
       <section className="anmeldung">
         <h2>Spieler-Anmeldung erfolgreich</h2>
-        <p><Spielername>{registrierterSpielername}</Spielername></p>
+        <p><Spielername>{registrierterSpielername}</Spielername>{profil?.land_code && <> <Landesflagge code={profil.land_code} /></>}</p>
         <Profilbild foto={eigenesProfilfoto} eigenes />
-        <Bildauswahl foto={eigenesProfilfoto} gesperrt={profil?.id !== benutzerId || fotoSpeichert} speichern={eigenesFotoSpeichern} />
+        <Bildauswahl foto={eigenesProfilfoto} gesperrt={profil?.id !== benutzerId || fotoSpeichert || beschaeftigt} speichern={eigenesFotoSpeichern} />
+        {hatSitz === false && profil?.id === benutzerId && (
+          profilEntwurf ? (
+            <form className="spielerprofil" aria-label="Profil bearbeiten" onSubmit={profilSpeichern}>
+              <label>
+                Spielername
+                <input autoFocus required dir="auto" className="spielername-eingabe" value={profilEntwurf.spieler_name}
+                  onChange={(event) => setProfilEntwurf({ ...profilEntwurf, spieler_name: event.target.value })} />
+              </label>
+              <label>
+                Land und Flagge
+                <select value={profilEntwurf.land_code ?? ''}
+                  onChange={(event) => setProfilEntwurf({ ...profilEntwurf, land_code: event.target.value })}>
+                  <option value="">Keine Angabe</option>
+                  {laender.map(({ code, name }) => (
+                    <option key={code} value={code}>{name}</option>
+                  ))}
+                </select>
+                <Landesflagge code={profilEntwurf.land_code} />
+              </label>
+              {profilFehler && <p role="alert">{profilFehler}</p>}
+              <div className="spielerprofil-aktionen">
+                <button type="submit" disabled={beschaeftigt || fotoSpeichert}>Speichern</button>
+                <button type="button" disabled={beschaeftigt || fotoSpeichert} onClick={() => setProfilEntwurf(null)}>Abbrechen</button>
+              </div>
+            </form>
+          ) : (
+            <button type="button" disabled={beschaeftigt || fotoSpeichert} onClick={() => {
+              setProfilFehler('')
+              setProfilEntwurf({ ...profil, spieler_name: anzeigename(profil.spieler_name, '') })
+            }}>Profil bearbeiten</button>
+          )
+        )}
         {authMeldung && <p role="status">{authMeldung}</p>}
-        <button type="button" disabled={fotoSpeichert} onClick={() => {
+        <button type="button" disabled={fotoSpeichert || beschaeftigt || Boolean(profilEntwurf)} onClick={() => {
           profilNachLogin.current = null
           setProfilSchritt(false)
         }}>Weiter zur Lobby</button>
-        <button type="button" disabled={fotoSpeichert} onClick={abmelden}>Abmelden</button>
+        <button type="button" disabled={fotoSpeichert || beschaeftigt} onClick={abmelden}>Abmelden</button>
       </section>
     </main>
   }
@@ -1656,38 +1688,6 @@ karte: [{ frequenz: 700, dauer: 0.045 }],
       )}
     </div>
 
-    {!gewählterTisch && hatSitz === false && profil?.id === benutzerId && (
-      profilEntwurf ? (
-        <form className="spielerprofil" aria-label="Profil bearbeiten" onSubmit={profilSpeichern}>
-          <label>
-            Spielername
-            <input autoFocus required dir="auto" className="spielername-eingabe" value={profilEntwurf.spieler_name}
-              onChange={(event) => setProfilEntwurf({ ...profilEntwurf, spieler_name: event.target.value })} />
-          </label>
-          <label>
-            Land und Flagge
-            <select value={profilEntwurf.land_code ?? ''}
-              onChange={(event) => setProfilEntwurf({ ...profilEntwurf, land_code: event.target.value })}>
-              <option value="">Keine Angabe</option>
-              {laender.map(({ code, name }) => (
-                <option key={code} value={code}>{name}</option>
-              ))}
-            </select>
-            <Landesflagge code={profilEntwurf.land_code} />
-          </label>
-          {profilFehler && <p role="alert">{profilFehler}</p>}
-          <div className="spielerprofil-aktionen">
-            <button type="submit" disabled={beschaeftigt}>Speichern</button>
-            <button type="button" disabled={beschaeftigt} onClick={() => setProfilEntwurf(null)}>Abbrechen</button>
-          </div>
-        </form>
-      ) : (
-        <button type="button" disabled={beschaeftigt} onClick={() => {
-          setProfilFehler('')
-          setProfilEntwurf({ ...profil, spieler_name: anzeigename(profil.spieler_name, '') })
-        }}>Profil bearbeiten</button>
-      )
-    )}
     {!gewählterTisch && hatSitz === false && !profilEntwurf && konto && <>
       <button className="konto-deaktivieren" type="button" disabled={beschaeftigt || konto.wartet} onClick={konto.deaktivieren}>Konto deaktivieren</button>
       {konto.fehler && <p role="alert">{konto.fehler} <button type="button" onClick={konto.aktualisieren}>Kontostatus aktualisieren</button></p>}
